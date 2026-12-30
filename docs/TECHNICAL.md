@@ -1,12 +1,12 @@
-# Mission Save State: technical notes
+# NO_BetterMissionSaveState: technical notes
 
-Mission Save State 0.12.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+NO_BetterMissionSaveState 0.12.1 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
 Frame updates, hotkeys, save completion, pending restore checks, confirmation expiry, feedback overlays, and paused feedback audio run on the hidden `MissionSaveState.Host` object with `DontDestroyOnLoad`. This keeps the mod running if a scene load destroys BepInEx's manager object. The plugin retains its managed state, logger, config subscriptions, and application quit handler until actual application shutdown. Only the host drives Update and OnGUI. The existing main-menu update patch recreates a lost host.
 
-Startup logs `Running from a persistent host object.` If the BepInEx component is destroyed, the log records `BepInEx manager object was destroyed; Mission Save State keeps running.`
+Startup logs `Running from a persistent host object.` If the BepInEx component is destroyed, the log records `BepInEx manager object was destroyed; NO_BetterMissionSaveState keeps running.`
 
 ## Save library
 
@@ -199,4 +199,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
 
 Run `scripts/install.ps1` to install the Release build into the game's BepInEx plugins folder. The script refuses to install while Nuclear Option is running.
 
-Run `scripts/package.ps1` to build Release and generate `dist/MissionSaveState-<version>.zip`.
+Run `scripts/package.ps1` to build Release and generate `dist/NO_BetterMissionSaveState-<version>.zip`.

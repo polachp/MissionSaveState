@@ -131,7 +131,7 @@ internal static class SaveMenuPatches
             }
             catch (Exception ex)
             {
-                RestorePatches.Log?.LogWarning($"Could not recreate the Mission Save State host: {ex}");
+                RestorePatches.Log?.LogWarning($"Could not recreate the NO_BetterMissionSaveState host: {ex}");
             }
             if (MainMenu.State != MainMenu.LoadingState.Loaded || GameManager.gameState != GameState.Menu
                 || DedicatedServerManager.AutoRun)

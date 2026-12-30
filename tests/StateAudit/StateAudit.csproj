@@ -9,7 +9,7 @@
         <LangVersion>latest</LangVersion>
         <RootNamespace>StateAudit</RootNamespace>
         <BepInExPluginGuid>com.personal.missionsavestate.stateaudit</BepInExPluginGuid>
-        <BepInExPluginName>Mission Save State Audit</BepInExPluginName>
+        <BepInExPluginName>NO_BetterMissionSaveState Audit</BepInExPluginName>
     </PropertyGroup>
 
     <ItemGroup>
