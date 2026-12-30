@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using HarmonyLib;
 using NuclearOption.Networking;
 using NuclearOption.UI;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace MissionSaveState;
@@ -20,6 +21,7 @@ internal static class PauseAndExitPatches
         private static void Postfix(LeaderboardMenu __instance, MenuMode mode)
         {
             Button save = null;
+            Button load = null;
             Button quickLoad = null;
             try
             {
@@ -30,12 +32,14 @@ internal static class PauseAndExitPatches
                         .GetValue(__instance);
                     int index = primary.transform.GetSiblingIndex() + 1;
                     save = SaveMenuPatches.Clone(primary, "Save Mission", index,
-                        () => Plugin.Instance?.RequestSave());
-                    quickLoad = SaveMenuPatches.Clone(primary, "Quick Load", index + 1,
+                        () => SavesWindow.Open(save: true));
+                    load = SaveMenuPatches.Clone(primary, "Load Save", index + 1,
+                        () => SavesWindow.Open(save: false));
+                    quickLoad = SaveMenuPatches.Clone(primary, "Quick Load", index + 2,
                         () => Plugin.Instance?.RequestQuickLoad());
-                    binding = new PauseButtons(primary, save, quickLoad);
+                    binding = new PauseButtons(primary, save, load, quickLoad);
                     Buttons.Add(__instance, binding);
-                    save = quickLoad = null;
+                    save = load = quickLoad = null;
                 }
                 if (binding != null)
                 {
@@ -47,6 +51,8 @@ internal static class PauseAndExitPatches
             {
                 if (save != null)
                     UnityEngine.Object.Destroy(save.gameObject);
+                if (load != null)
+                    UnityEngine.Object.Destroy(load.gameObject);
                 if (quickLoad != null)
                     UnityEngine.Object.Destroy(quickLoad.gameObject);
                 RestorePatches.Log?.LogWarning($"Could not add save and quick-load buttons to the pause menu: {ex}");
@@ -83,10 +89,10 @@ internal static class PauseAndExitPatches
         private bool showQuickLoad;
         internal bool ResumeMode;
 
-        internal PauseButtons(Button primary, Button save, Button quickLoad)
+        internal PauseButtons(Button primary, Button save, Button load, Button quickLoad)
         {
             this.save = save;
-            buttons = new SaveMenuPatches.MenuButtons(primary, save, quickLoad);
+            buttons = new SaveMenuPatches.MenuButtons(primary, save, load, quickLoad);
         }
 
         internal void Refresh()
@@ -100,9 +106,46 @@ internal static class PauseAndExitPatches
                 showQuickLoad = plugin?.ShowPauseQuickLoadButton ?? true;
             }
             buttons.SetVisible(ResumeMode && showSave && plugin?.CanOfferSave() == true,
+                ResumeMode && plugin?.CanOfferLoad() == true,
                 ResumeMode && showQuickLoad && plugin?.CanOfferQuickLoad() == true);
             save.interactable = plugin?.SaveInProgress != true;
         }
+    }
+
+    // The game's own question about other players comes first, the warning after it.
+    [HarmonyPatch(typeof(QuitMissionButton), "onClick")]
+    private static class AskBeforeQuit
+    {
+        private static bool Prefix(QuitMissionButton __instance, bool ___quitting, bool ___confirmSafetyIfOtherPlayers,
+            GameObject ___confirmLeavePanel) =>
+            ___quitting
+            || (___confirmSafetyIfOtherPlayers && NetworkManagerNuclearOption.HasOtherPlayers(out _) && !___confirmLeavePanel.activeSelf)
+            || MayExit(__instance);
+    }
+
+    [HarmonyPatch(typeof(RestartMissionButton), "onClick")]
+    private static class AskBeforeRestart
+    {
+        private static bool Prefix(RestartMissionButton __instance) => MayExit(__instance);
+    }
+
+    // When the player decides to leave, the button is pressed again and passes.
+    private static bool MayExit(MonoBehaviour button) =>
+        Plugin.Instance?.MayExit(() => AccessTools.DeclaredMethod(button.GetType(), "onClick").Invoke(button, null)) != false;
+
+    // Esc and other keys belong to the window while it is open, also the press that closes it.
+    [HarmonyPatch]
+    private static class KeysBelongToWindow
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.DeclaredMethod(typeof(GameplayUI), nameof(GameplayUI.Update));
+            yield return AccessTools.DeclaredMethod(typeof(AircraftSelectionMenu), "Update");
+            yield return AccessTools.DeclaredMethod(typeof(CameraControlUI), nameof(CameraControlUI.Update));
+            yield return AccessTools.DeclaredMethod(typeof(CameraChaseState), nameof(CameraChaseState.CheckInput));
+        }
+
+        private static bool Prefix() => !SavesWindow.BlocksGame;
     }
 
     [HarmonyPatch]

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using BepInEx.Logging;
@@ -17,9 +16,6 @@ namespace MissionSaveState;
 internal sealed class SavesGroup : MissionGroup
 {
     internal static readonly SavesGroup Instance = new SavesGroup();
-    internal static readonly Regex SaveNameSuffix = new Regex(
-        @"(?: - save [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{4}(?: \([0-9]+\))?)+\z");
-    private static readonly Regex MigratedSuffix = new Regex(@" \(migrated [0-9]+\)\z");
     private const string MigrationMarker = ".legacy-migration-v1";
 
     private readonly Dictionary<string, Sprite> previews = new Dictionary<string, Sprite>();
@@ -27,7 +23,6 @@ internal sealed class SavesGroup : MissionGroup
     private SavesGroup() : base("Saves") { }
 
     internal static string Root => Path.Combine(Application.persistentDataPath, "MissionSaves");
-    internal static bool IsPendingFolder(string name) => name.StartsWith(".pending-", StringComparison.OrdinalIgnoreCase);
 
     internal static void Register()
     {
@@ -60,7 +55,8 @@ internal sealed class SavesGroup : MissionGroup
         return folder;
     }
 
-    internal PreparedSave Prepare(string name, Mission mission, SaveState state, string summary,
+    // name: the folder and mission file. info holds the name for the player.
+    internal PreparedSave Prepare(string name, SaveInfo info, Mission mission, SaveState state, string summary,
         Stopwatch timer, TimeSpan capture, ManualLogSource log)
     {
         mission.Name = name;
@@ -68,7 +64,8 @@ internal sealed class SavesGroup : MissionGroup
         var files = new Dictionary<string, string>
         {
             [name + ".json"] = NewtonsoftHelper.ToJson(mission, prettyPrint: true),
-            [SaveState.FileName] = state.Serialize()
+            [SaveState.FileName] = state.Serialize(),
+            [SaveStore.InfoFile] = SaveStore.Serialize(info)
         };
         try
         {
@@ -84,90 +81,76 @@ internal sealed class SavesGroup : MissionGroup
         {
             log.LogWarning($"Save '{name}' will omit optional metadata or objective layout: {ex.Message}");
         }
-        return new PreparedSave(name, GetFolder(name), files, state.WriteSummary(), summary, capture, timer.Elapsed - capture);
+        return new PreparedSave(info.Name, GetFolder(name), files, state.WriteSummary(), summary, capture, timer.Elapsed - capture);
     }
 
     public override IEnumerable<MissionKey> GetMissions()
     {
-        var missions = new List<MissionKey>();
         try
         {
-            if (!Directory.Exists(Root))
-                return missions;
-            RejectReparsePoint(Root);
-            foreach (string folder in Directory.GetDirectories(Root))
-            {
-                var key = new MissionKey(Path.GetFileName(folder), this);
-                if (TryGetFilePath(key, out _))
-                    missions.Add(key);
-            }
+            return SaveStore.List(Root, Warn).Select(KeyOf).ToList();
         }
         catch (Exception ex)
         {
-            RestorePatches.Log?.LogWarning($"Could not list mission saves: {ex.Message}");
+            Warn($"Could not list mission saves: {ex.Message}");
+            return new List<MissionKey>();
         }
-        return missions;
     }
 
-    internal MissionKey? Newest(string sourceMissionName = null)
+    // The key is the folder. The name is the one the player gave.
+    internal static MissionKey KeyOf(SaveInfo save) => new MissionKey(save.Key, save.Name, null, Instance);
+
+    internal static SaveInfo Newest(string missionTitle = null)
     {
-        string source = sourceMissionName == null ? null : NormalizeSourceName(sourceMissionName);
-        MissionKey? newest = null;
-        DateTime latest = DateTime.MinValue;
-        foreach (var key in GetMissions())
+        try
         {
+            return SaveStore.Newest(Root, missionTitle, Warn);
+        }
+        catch (Exception ex)
+        {
+            Warn($"Could not look for the newest save: {ex.Message}");
+            return null;
+        }
+    }
+
+    // The mission's own title, also when it runs from a save.
+    internal static string TitleOf(Mission mission)
+    {
+        string title = mission.Name;
+        if (mission.LoadKey is MissionKey key && key.Group == Instance)
+        {
+            title = key.Key;
             try
             {
-                if (!TryGetFilePath(key, out var path))
-                    continue;
-                if (source != null && !string.Equals(source, NormalizeSourceName(Path.GetFileNameWithoutExtension(path)),
-                        StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var written = File.GetLastWriteTimeUtc(path);
-                if (!newest.HasValue || written > latest
-                    || (written == latest && string.CompareOrdinal(key.Key, newest.Value.Key) > 0))
-                {
-                    newest = key;
-                    latest = written;
-                }
+                title = SaveStore.Read(GetFolder(key.Key))?.Mission ?? title;
             }
             catch (Exception ex)
             {
-                RestorePatches.Log?.LogWarning($"Could not date save '{key.Key}': {ex.Message}");
+                Warn($"Could not read the mission title of save '{key.Key}': {ex.Message}");
             }
         }
-        return newest;
+        title = title == null ? null : SaveStore.Title(title);
+        return string.IsNullOrWhiteSpace(title) ? MissionSaveLoad.UNTITLED_NAME : title;
     }
 
-    private static string NormalizeSourceName(string name)
-    {
-        string withoutMigration = MigratedSuffix.Replace(name, "");
-        string stem = SaveNameSuffix.Replace(withoutMigration, "");
-        if (stem == withoutMigration)
-            stem = name;
-        if (string.IsNullOrWhiteSpace(stem))
-            stem = MissionSaveLoad.UNTITLED_NAME;
-        // Snapshot names are sanitized as file names. Apply the same character rules to both sides.
-        FileUtils.CheckOsSafeName(ref stem);
-        return stem;
-    }
+    internal static void Warn(string message) => RestorePatches.Log?.LogWarning(message);
 
     public override bool TryGetFilePath(MissionKey key, out string path)
     {
         path = null;
         try
         {
-            if (key.Group != this || string.IsNullOrEmpty(key.Key) || IsPendingFolder(key.Key))
+            if (key.Group != this || string.IsNullOrEmpty(key.Key) || SaveStore.IsHidden(key.Key))
                 return false;
             string folder = GetFolder(key.Key);
             if (!Directory.Exists(folder))
                 return false;
-            RejectReparsePoint(Root);
-            RejectReparsePoint(folder);
-            string json = FindMissionJson(folder, key.Key);
+            SaveStore.RejectReparsePoint(Root);
+            SaveStore.RejectReparsePoint(folder);
+            string json = SaveStore.FindMissionJson(folder, key.Key);
             if (json == null)
                 return false;
-            RejectReparsePoint(json);
+            SaveStore.RejectReparsePoint(json);
             path = json;
             return true;
         }
@@ -176,20 +159,6 @@ internal sealed class SavesGroup : MissionGroup
             RestorePatches.Log?.LogWarning($"Could not locate save '{key.Key}': {ex.Message}");
             return false;
         }
-    }
-
-    internal static string FindMissionJson(string folder, string name)
-    {
-        string json = Path.Combine(folder, name + ".json");
-        if (File.Exists(json))
-            return json;
-
-        // A migration collision renames only the folder and retains the original JSON filename.
-        string originalName = MigratedSuffix.Replace(name, "");
-        if (originalName == name)
-            return null;
-        json = Path.Combine(folder, originalName + ".json");
-        return File.Exists(json) ? json : null;
     }
 
     public override bool TryGetJson(MissionKey key, out string json)
@@ -222,7 +191,7 @@ internal sealed class SavesGroup : MissionGroup
                 string path = Path.Combine(folder, file);
                 if (!File.Exists(path))
                     continue;
-                RejectReparsePoint(path);
+                SaveStore.RejectReparsePoint(path);
                 if (previews.TryGetValue(path, out var cached))
                     return UniTask.FromResult(cached);
                 texture = new Texture2D(2, 2);
@@ -252,9 +221,9 @@ internal sealed class SavesGroup : MissionGroup
         if (!Directory.Exists(source))
             return;
 
-        RejectReparsePoint(source);
+        SaveStore.RejectReparsePoint(source);
         Directory.CreateDirectory(Root);
-        RejectReparsePoint(Root);
+        SaveStore.RejectReparsePoint(Root);
         string marker = Path.Combine(Root, MigrationMarker);
         if (File.Exists(marker))
             return;
@@ -265,13 +234,13 @@ internal sealed class SavesGroup : MissionGroup
             string name = Path.GetFileName(folder);
             try
             {
-                if (!SaveNameSuffix.IsMatch(name) && !File.Exists(Path.Combine(folder, SaveState.FileName)))
+                if (!SaveStore.SaveNameSuffix.IsMatch(name) && !File.Exists(Path.Combine(folder, SaveState.FileName)))
                     continue;
-                RejectReparsePoint(folder);
+                SaveStore.RejectReparsePoint(folder);
                 string json = Path.Combine(folder, name + ".json");
                 if (!File.Exists(json))
                     throw new IOException("The matching mission JSON is missing.");
-                RejectReparsePoint(json);
+                SaveStore.RejectReparsePoint(json);
 
                 string destination = GetFolder(name);
                 for (int suffix = 2; Directory.Exists(destination) || File.Exists(destination); suffix++)
@@ -295,11 +264,5 @@ internal sealed class SavesGroup : MissionGroup
         {
             using (File.Open(marker, FileMode.CreateNew)) { }
         }
-    }
-
-    internal static void RejectReparsePoint(string path)
-    {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException($"Linked path is outside the save workflow: {path}");
     }
 }

@@ -7,6 +7,7 @@ using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using NuclearOption.DedicatedServer;
 using NuclearOption.Networking;
+using NuclearOption.Networking.Lobbies;
 using NuclearOption.SavedMission;
 using TMPro;
 using UnityEngine;
@@ -34,7 +35,7 @@ internal static class SaveMenuPatches
             if (appliedRevision == revision)
                 return;
             appliedRevision = revision;
-            Buttons.SetVisible((plugin?.ShowContinueButton ?? true) && SavesGroup.Instance.Newest().HasValue,
+            Buttons.SetVisible((plugin?.ShowContinueButton ?? true) && SavesGroup.Newest() != null,
                 plugin?.ShowLoadSaveButton ?? true);
         }
     }
@@ -42,20 +43,18 @@ internal static class SaveMenuPatches
     internal sealed class MenuButtons
     {
         private readonly Button anchor;
-        private readonly Button firstButton;
-        private readonly Button secondButton;
+        private readonly Button[] buttons;
         private readonly Navigation original;
         private readonly bool horizontal;
         private readonly Selectable next;
         private readonly Navigation nextOriginal;
         private readonly bool hasBackLink;
-        private (bool First, bool Second)? visibility;
+        private bool[] visibility;
 
-        internal MenuButtons(Button anchor, Button firstButton, Button secondButton)
+        internal MenuButtons(Button anchor, params Button[] buttons)
         {
             this.anchor = anchor;
-            this.firstButton = firstButton;
-            this.secondButton = secondButton;
+            this.buttons = buttons;
             original = anchor.navigation;
             horizontal = anchor.transform.parent.GetComponent<HorizontalLayoutGroup>() != null
                 || (original.selectOnDown == null && original.selectOnRight != null);
@@ -68,25 +67,25 @@ internal static class SaveMenuPatches
             }
         }
 
-        internal void SetVisible(bool showFirst, bool showSecond)
+        internal void SetVisible(params bool[] show)
         {
-            if (visibility == (showFirst, showSecond))
+            if (visibility != null && visibility.SequenceEqual(show))
                 return;
 
             var eventSystem = EventSystem.current;
             var selected = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
-            firstButton.gameObject.SetActive(showFirst);
-            secondButton.gameObject.SetActive(showSecond);
+            for (int i = 0; i < buttons.Length; i++)
+                buttons[i].gameObject.SetActive(show[i]);
+            var visible = buttons.Where((_, i) => show[i]).ToArray();
 
             if (original.mode == Navigation.Mode.Explicit)
             {
-                if (showFirst)
-                    SetLinks(firstButton, original, horizontal, anchor, showSecond ? secondButton : next);
-                if (showSecond)
-                    SetLinks(secondButton, original, horizontal, showFirst ? firstButton : anchor, next);
+                for (int i = 0; i < visible.Length; i++)
+                    SetLinks(visible[i], original, horizontal, i == 0 ? anchor : visible[i - 1],
+                        i + 1 < visible.Length ? visible[i + 1] : next);
 
                 var navigation = original;
-                Selectable first = showFirst ? firstButton : showSecond ? secondButton : next;
+                Selectable first = visible.Length > 0 ? visible[0] : next;
                 if (horizontal)
                     navigation.selectOnRight = first;
                 else
@@ -95,7 +94,7 @@ internal static class SaveMenuPatches
                 if (hasBackLink && next != null)
                 {
                     var back = nextOriginal;
-                    Selectable last = showSecond ? secondButton : showFirst ? firstButton : anchor;
+                    Selectable last = visible.Length > 0 ? visible[visible.Length - 1] : anchor;
                     if (horizontal)
                         back.selectOnLeft = last;
                     else
@@ -104,22 +103,19 @@ internal static class SaveMenuPatches
                 }
             }
 
-            if ((!showFirst && selected == firstButton.gameObject) || (!showSecond && selected == secondButton.gameObject))
-                (showFirst ? firstButton : showSecond ? secondButton : anchor).Select();
-            visibility = (showFirst, showSecond);
+            if (buttons.Where((button, i) => !show[i] && selected == button.gameObject).Any())
+                (visible.FirstOrDefault() ?? anchor).Select();
+            visibility = show;
         }
-    }
-    private sealed class OpenRequest
-    {
-        internal MissionKey? Selection;
-        internal MissionPicker Picker;
     }
 
     private static readonly ConditionalWeakTable<MainMenu, MenuState> Menus =
         new ConditionalWeakTable<MainMenu, MenuState>();
     private static bool migrationAttempted;
     private static bool continuing;
-    private static OpenRequest request;
+    // A co-op save to host: first the main menu has to be ready, then the multiplayer menu takes it.
+    private static MissionKey? hostWhenReady;
+    private static (MissionKey Key, float At)? hosting;
 
     [HarmonyPatch(typeof(MainMenu), "Update")]
     private static class MainMenuUpdate
@@ -148,6 +144,11 @@ internal static class SaveMenuPatches
                 {
                     RestorePatches.Log?.LogWarning($"Could not update main-menu save buttons: {ex}");
                 }
+                if (hostWhenReady is { } key && !NetworkManagerNuclearOption.IsLoadingScene)
+                {
+                    hostWhenReady = null;
+                    Host(__instance, key);
+                }
                 return;
             }
 
@@ -169,16 +170,15 @@ internal static class SaveMenuPatches
                     {
                         RestorePatches.Log?.LogWarning($"Legacy mission save migration could not finish: {ex}");
                     }
-                    Plugin.Instance?.ResumeSaveRetention();
                 }
 
                 var missions = ReadField<Button>(__instance, "missionsButton");
                 int index = missions.transform.GetSiblingIndex();
-                resume = Clone(missions, "Continue", index + 1, () => ContinueLatest(__instance).Forget());
+                resume = Clone(missions, "Continue", index + 1, () => ContinueLatest(__instance));
                 load = Clone(missions, "Load Save", index + 2, () =>
                 {
                     if (!continuing)
-                        Open(__instance);
+                        SavesWindow.Open(save: false);
                 });
                 state.Buttons = new MenuButtons(missions, resume, load);
                 state.Refresh();
@@ -201,9 +201,15 @@ internal static class SaveMenuPatches
         private static bool Prefix(MissionPicker __instance)
         {
             var key = __instance.Mission?.LoadKey;
-            if (!key.HasValue || key.Value.Group != SavesGroup.Instance
-                || SavesGroup.Instance.TryGetFilePath(key.Value, out _))
+            if (!key.HasValue || key.Value.Group != SavesGroup.Instance)
                 return true;
+            if (SavesGroup.Instance.TryGetFilePath(key.Value, out var path))
+            {
+                string problem = SaveStore.LoadProblem(Path.GetDirectoryName(path));
+                if (problem != null)
+                    Plugin.Instance?.Notify(problem);
+                return problem == null;
+            }
             try
             {
                 __instance.SetMissionWithoutNotify(null);
@@ -265,47 +271,62 @@ internal static class SaveMenuPatches
         button.navigation = navigation;
     }
 
-    private static async UniTask ContinueLatest(MainMenu menu)
+    private static void ContinueLatest(MainMenu menu)
     {
-        if (request != null || continuing)
-            return;
+        var save = SavesGroup.Newest();
+        if (save == null)
+            Plugin.Instance?.Notify("No mission saves were found.");
+        else if (LoadFromMenu(menu, save) is { } reason)
+            SavesWindow.Open(save: false, message: reason, select: save.Key);
+    }
+
+    // Returns why it cannot start, or null. A later failure opens the window again with the reason.
+    internal static string LoadFromMenu(MainMenu menu, SaveInfo save)
+    {
+        if (continuing)
+            return "The game is already loading a save.";
+        string problem = SaveStore.LoadProblem(save.Folder);
+        if (problem == null)
+            LoadFromMenuAsync(menu, save).Forget();
+        return problem;
+    }
+
+    private static async UniTask LoadFromMenuAsync(MainMenu menu, SaveInfo save)
+    {
         continuing = true;
-        MissionKey? key = null;
+        var key = SavesGroup.KeyOf(save);
         NetworkManagerNuclearOption network = null;
         bool attemptedHost = false;
         bool started = false;
         string reason = "The game could not start the save. See LogOutput.log.";
         try
         {
-            key = SavesGroup.Instance.Newest();
-            if (!key.HasValue)
+            if (!key.TryLoad(out var mission, out var error))
             {
-                reason = "No mission saves were found.";
-            }
-            else if (!key.Value.TryLoad(out var mission, out var error))
-            {
-                RestorePatches.Log?.LogWarning($"Continue could not read '{key.Value.Name}': {error}");
-                reason = ShortReason(error, "The newest save could not be read.");
+                RestorePatches.Log?.LogWarning($"Could not read save '{key.Name}': {error}");
+                reason = ShortReason(error, "The save could not be read.");
             }
             else
             {
                 network = NetworkManagerNuclearOption.i;
 
                 MissionTag.AddAutoTags(mission);
-                if (!mission.missionSettings.Tags.Contains(MissionTag.SinglePlayer))
-                {
-                    reason = "The newest save does not support single-player.";
-                }
-                else if (network.Server.Active || network.Client.Active)
+                if (network.Server.Active || network.Client.Active)
                 {
                     reason = "The game is already starting or running a session.";
+                }
+                else if (save.Coop || !mission.missionSettings.Tags.Contains(MissionTag.SinglePlayer))
+                {
+                    started = true;
+                    Host(menu, key);
+                    return;
                 }
                 else
                 {
                     PlayerSettings.LoadPrefs();
-                    RecentGroup.AddRecent(key.Value);
+                    RecentGroup.AddRecent(key);
                     MissionManager.SetMission(mission, checkIfSame: false);
-                    RestorePatches.Log?.LogInfo($"Continuing mission save '{key.Value.Name}'.");
+                    RestorePatches.Log?.LogInfo($"Continuing mission save '{key.Name}'.");
                     attemptedHost = true;
                     // Let native startup resolve default maps and validate the resolved key before falling back.
                     await network.StartHostAsync(new HostOptions(SocketType.Offline, GameState.SinglePlayer, mission.MapKey));
@@ -315,12 +336,12 @@ internal static class SaveMenuPatches
                         return;
                     }
                 }
-                RestorePatches.Log?.LogWarning($"Could not continue mission save '{key.Value.Name}': {reason}");
+                RestorePatches.Log?.LogWarning($"Could not continue mission save '{key.Name}': {reason}");
             }
         }
         catch (Exception ex)
         {
-            RestorePatches.Log?.LogWarning($"Could not continue mission save '{key?.Name}': {ex}");
+            RestorePatches.Log?.LogWarning($"Could not continue mission save '{key.Name}': {ex}");
             reason = ShortReason(ex.GetBaseException().Message, "The game could not start the save.");
         }
         finally
@@ -329,7 +350,7 @@ internal static class SaveMenuPatches
             try
             {
                 if (!started)
-                    await OpenAfterFailure(menu, key, attemptedHost ? network : null, reason);
+                    await OpenAfterFailure(key, attemptedHost ? network : null, reason);
             }
             finally
             {
@@ -338,13 +359,52 @@ internal static class SaveMenuPatches
         }
     }
 
-    private static string ShortReason(string detail, string fallback)
+    internal static void HostFromMainMenu(MissionKey key) => hostWhenReady = key;
+
+    // Opens the multiplayer menu. Without Steam the game shows its own message and stays here.
+    private static void Host(MainMenu menu, MissionKey key)
+    {
+        hosting = (key, Time.realtimeSinceStartup);
+        menu.SelectMultiplayer();
+    }
+
+    [HarmonyPatch(typeof(LobbyList), "Start")]
+    private static class OpenCreateLobby
+    {
+        private static void Postfix(LobbyList __instance)
+        {
+            var request = hosting;
+            hosting = null;
+            if (!(request is { } wanted) || Time.realtimeSinceStartup > wanted.At + 30f)
+                return;
+            try
+            {
+                if (!wanted.Key.TryLoad(out var mission, out var error))
+                    throw new InvalidOperationException(ShortReason(error, "The save could not be read."));
+                // The lobby shows this name to other players.
+                mission.Name = SavesGroup.TitleOf(mission);
+                MissionTag.AddAutoTags(mission);
+                var modal = ReadField<CreateLobbyModal>(__instance, "createLobbyModal");
+                modal.Show(__instance);
+                AccessTools.DeclaredMethod(typeof(CreateLobbyModal), "OnMissionConfirmed").Invoke(modal, new object[] { mission });
+                RecentGroup.AddRecent(wanted.Key);
+                RestorePatches.Log?.LogInfo($"Selected save '{wanted.Key.Name}' for a new lobby.");
+            }
+            catch (Exception ex)
+            {
+                RestorePatches.Log?.LogWarning($"Could not select save '{wanted.Key.Name}' for a new lobby: {ex}");
+                Plugin.Instance?.Notify("Choose Create Lobby and pick the save in the Saves tab.");
+            }
+        }
+    }
+
+    internal static string ShortReason(string detail, string fallback)
     {
         var line = detail?.Split('\r', '\n').FirstOrDefault()?.Trim();
         return string.IsNullOrEmpty(line) || line.Length > 140 ? fallback + " See LogOutput.log." : line;
     }
 
-    private static async UniTask OpenAfterFailure(MainMenu menu, MissionKey? key, NetworkManagerNuclearOption network, string reason)
+    private static async UniTask OpenAfterFailure(MissionKey key, NetworkManagerNuclearOption network, string reason)
     {
         try
         {
@@ -359,93 +419,16 @@ internal static class SaveMenuPatches
                     && Time.realtimeSinceStartup < deadline)
                     await UniTask.NextFrame();
             }
-            Plugin.Instance?.NotifyContinueFailure(reason);
-            if (menu == null)
-                menu = UnityEngine.Object.FindFirstObjectByType<MainMenu>();
-            if (menu != null && GameManager.gameState == GameState.Menu && !NetworkManagerNuclearOption.IsLoadingScene)
-                Open(menu, key);
+            if (GameManager.gameState == GameState.Menu && !NetworkManagerNuclearOption.IsLoadingScene
+                && UnityEngine.Object.FindFirstObjectByType<MainMenu>() != null)
+                SavesWindow.Open(save: false, message: reason, select: key.Key);
+            else
+                Plugin.Instance?.Notify($"Could not load the save: {reason}");
         }
         catch (Exception ex)
         {
-            RestorePatches.Log?.LogWarning($"Could not return to the Saves picker: {ex}");
-            Plugin.Instance?.NotifyContinueFailure(reason);
-        }
-    }
-
-    private static void Open(MainMenu menu, MissionKey? selection = null)
-    {
-        try
-        {
-            if (request != null)
-                return;
-            request = new OpenRequest { Selection = selection };
-            menu.SelectMissions();
-        }
-        catch (Exception ex)
-        {
-            request = null;
-            RestorePatches.Log?.LogWarning($"Could not open the Saves tab: {ex}");
-        }
-    }
-
-    [HarmonyPatch(typeof(SinglePlayerMenu), "Awake")]
-    private static class BindSinglePlayerPicker
-    {
-        private static void Postfix(SinglePlayerMenu __instance)
-        {
-            if (request == null)
-                return;
-            try
-            {
-                request.Picker = ReadField<MissionPicker>(__instance, "picker");
-            }
-            catch (Exception ex)
-            {
-                request = null;
-                RestorePatches.Log?.LogWarning($"Could not find the single-player save picker: {ex}");
-            }
-        }
-    }
-
-    [HarmonyPatch(typeof(MissionPicker), "Start")]
-    private static class OpenSavePicker
-    {
-        private static void Postfix(MissionPicker __instance)
-        {
-            if (request?.Picker != __instance)
-                return;
-            var opening = request;
-            request = null;
-            try
-            {
-                var groups = ReadField<MissionSelectGroupButtons>(__instance, "missionSelectGroups");
-                var buttons = ReadField<Dictionary<MissionGroup, Button>>(groups, "buttons");
-                if (!buttons.TryGetValue(SavesGroup.Instance, out var tab) || !tab.gameObject.activeInHierarchy)
-                    throw new InvalidOperationException("The Saves tab is unavailable.");
-
-                tab.onClick.Invoke();
-                RestorePatches.Log?.LogInfo("Opened the Saves mission tab.");
-                if (!opening.Selection.HasValue)
-                    return;
-
-                var key = opening.Selection.Value;
-                var panel = ReadField<MissionSelectPanel>(__instance, "missionSelect");
-                var visible = ReadField<List<(MissionKey key, MissionQuickLoad mission)>>(panel, "filteredMissions");
-                if (!visible.Exists(item => item.key.Equals(key)))
-                {
-                    RestorePatches.Log?.LogWarning($"Continue could not select '{key.Name}' in the single-player Saves tab.");
-                    return;
-                }
-                // SetSelectedMission redraws rows immediately, including rows still being populated by InstantiateAsync.
-                AccessTools.PropertySetter(typeof(MissionSelectPanel), nameof(MissionSelectPanel.SelectedMission))
-                    .Invoke(panel, new object[] { key });
-                __instance.SelectMission(key);
-                panel.SetActiveGroup(SavesGroup.Instance);
-            }
-            catch (Exception ex)
-            {
-                RestorePatches.Log?.LogWarning($"Could not select the requested save in the Saves tab: {ex}");
-            }
+            RestorePatches.Log?.LogWarning($"Could not return to the list of saves: {ex}");
+            Plugin.Instance?.Notify($"Could not load the save: {reason}");
         }
     }
 
@@ -473,6 +456,6 @@ internal static class SaveMenuPatches
         }
     }
 
-    private static T ReadField<T>(object instance, string name) =>
+    internal static T ReadField<T>(object instance, string name) =>
         (T)AccessTools.Field(instance.GetType(), name).GetValue(instance);
 }

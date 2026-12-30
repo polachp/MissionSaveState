@@ -37,9 +37,11 @@ internal sealed class Snapshot
             copy.ObjectiveGraphLayout = Clone(original.ObjectiveGraphLayout);
     }
 
-    internal PreparedSave Prepare(Stopwatch timer)
+    // Without a name the save gets the mission title and the next number.
+    internal PreparedSave Prepare(Stopwatch timer, string kind, string givenName = null)
     {
-        string saveName = NewSaveName();
+        string title = SavesGroup.TitleOf(original);
+        string saveName = NewFolderName(title);
         copy.Name = saveName;
         copy.LoadKey = null;
 
@@ -177,21 +179,25 @@ internal sealed class Snapshot
             $"Destroyed, dead or despawned: {DestroyedCount("aircraft")} aircraft, {DestroyedCount("vehicles")} vehicles, " +
             $"{DestroyedCount("ships")} ships, {DestroyedCount("pilots")} pilots, {DestroyedCount("missiles")} missiles, {DestroyedCount("containers")} containers.";
         // The editor's BeforeSave rebuilds references from runtime links absent in the copy.
-        return SavesGroup.Instance.Prepare(saveName, copy, state, summary, timer, capture, log);
+        var info = new SaveInfo
+        {
+            Name = givenName ?? SaveStore.NextName(title, SavesGroup.Instance.GetMissions().Select(key => key.Name)),
+            Kind = kind,
+            Mission = title,
+            SavedAtUtc = state.SavedAtUtc,
+            PlayedSeconds = NetworkSceneSingleton<MissionManager>.i.MissionTime,
+            Aircraft = localAircraft != null ? localAircraft.definition.jsonKey : null,
+            Coop = GameManager.gameState == GameState.Multiplayer
+        };
+        return SavesGroup.Instance.Prepare(saveName, info, copy, state, summary, timer, capture, log);
     }
 
     private static T Clone<T>(T source) => NewtonsoftHelper.FromJson<T>(NewtonsoftHelper.ToJson(source));
 
-    private string NewSaveName()
+    // Older versions find the saves of a mission by this name.
+    private string NewFolderName(string sourceName)
     {
         string stamp = DateTime.Now.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture);
-        string sourceName = original.Name ?? MissionSaveLoad.UNTITLED_NAME;
-        if (original.LoadKey is MissionKey key && key.Group == SavesGroup.Instance
-            && SavesGroup.Instance.TryGetFilePath(key, out var path))
-            sourceName = Path.GetFileNameWithoutExtension(path);
-        sourceName = SavesGroup.SaveNameSuffix.Replace(sourceName, "");
-        if (string.IsNullOrWhiteSpace(sourceName))
-            sourceName = MissionSaveLoad.UNTITLED_NAME;
         string baseName = $"{sourceName} - save {stamp}";
         string name = baseName;
         for (int suffix = 2; ; suffix++)
