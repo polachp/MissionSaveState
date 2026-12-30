@@ -77,7 +77,7 @@ public sealed partial class Plugin
             if (save.Coop)
             {
                 quickLoadConfirmation = null;
-                feedback.Show($"The newest save '{save.Name}' is a co-op save. Use Load Save in the pause menu to host it.", overlay: true);
+                feedback.Show($"The newest save '{save.Name}' is a co-op save. Use Load in the pause menu to host it.", overlay: true);
                 return;
             }
 

@@ -1,6 +1,6 @@
 # Mission Save State: technical notes
 
-Mission Save State 0.11.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+Mission Save State 0.12.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
@@ -53,7 +53,7 @@ After the main menu finishes loading, a one-time migration scans the default `Mi
 
 The `Main Menu` config section controls the Continue and Load Save shortcuts. Load Save opens the window with saves. Changes are applied on the next main-menu update. Test all four visibility combinations with a controller or keyboard and check that focus moves to a visible button when its current button is hidden.
 
-The `Pause Menu` section controls the Save Mission and Quick Load buttons. Load Save is always there for the host. Setting changes apply on the next pause-menu update, or when the menu opens. The shared button layout removes hidden buttons from navigation. Test all four combinations and verify F10 and F9 still work when both buttons are hidden.
+The `Pause Menu` section controls the Save and Quick Load buttons. Load is always there for the host. Setting changes apply on the next pause-menu update, or when the menu opens. The shared button layout removes hidden buttons from navigation. Test all four combinations and verify F10 and F9 still work when both buttons are hidden.
 
 ### Quick Load
 
@@ -74,7 +74,11 @@ F9 and the pause button share confirmation, availability checks, and the restart
 - The Rewired keyboard is off and `InputFieldChecker.InsideInputField` is on. `GameplayUI`, `AircraftSelectionMenu`, `CameraControlUI`, and the chase camera's number keys are skipped. The shortcuts of the mod do nothing.
 - All of this ends only after the Esc or Pause press that closed the window is released, because the game and the mod can see one press in different frames.
 
-Saves of other missions load from the pause menu too: the restart path stops the session, goes through the main menu scene, and starts the map of the save, as Continue does.
+A double-click on a row in load mode calls the same `Load` as the button. In save mode it only selects. In the game's `MissionPicker` a double-click in the Saves tab presses the picker's confirm button, so the check of the save runs there too. `DoubleClick` measures the time from the end of the first click, because the picker reads the whole save in it, and compares the keys of the saves.
+
+The red Back button copies the text, size and tint of the game's `MenuExit_Button` and does what Esc does: with a question open it goes back to the save, otherwise it closes the window. `SaveMenuPatches.Clone` gives all buttons the mod adds to the game's menus one blue tint. The game uses grey, green, yellow and red there.
+
+In a mission the window starts with **This mission**. Saves of other missions load from the pause menu too: the restart path stops the session, goes through the main menu scene, and starts the map of the save, as Continue does.
 
 A co-op save opens the multiplayer menu, shows `CreateLobbyModal`, and passes the save to its `OnMissionConfirmed`. The lobby gets the mission's own title, not the name of the save. The same happens to a mission without the single-player tag loaded from the main menu.
 
@@ -126,7 +130,7 @@ Run it after each game update and whenever a new outcome type appears in `Nuclea
 - Launch the game with a legacy save and a regular User mission. Look for `Migrated mission save '<name>' to '<path>'.` or `Could not migrate mission save '<name>':`. Check that the legacy save appears in Saves, and the regular mission is still in User and All.
 - Save with **F10** and look for `Saved '<name>' to '<path>'.` with the path under `MissionSaves`. Return to the main menu. Use keyboard or controller navigation to reach **Load Save** and **Continue**.
 - Choose **Load Save** and check that the window opens. Choose **Continue** with two saves, including a vanilla Domination save as the newest. Check that it starts directly on the default map and logs `Continuing mission save '<name>'.` followed by the sidecar load lines below. With an unreadable newest save, check that the window opens with the reason. With a co-op newest save, check that the create-lobby screen opens with it selected.
-- Save in flight, on the map, and from **Save Mission** while paused. Check the confirmation and sound, the two-second repeat guard, and that pause navigation and selection remain usable. The `Saved '<name>' to '<path>'.` line breaks out capture, serialization, and disk time. A client should lack the pause button and receive a host-only message on F10.
+- Save in flight, on the map, and from **Save** while paused. Check the confirmation and sound, the two-second repeat guard, and that pause navigation and selection remain usable. The `Saved '<name>' to '<path>'.` line breaks out capture, serialization, and disk time. A client should lack the pause button and receive a host-only message on F10.
 - With `SaveOnExit` on, check Quit to Menu, Restart, hosted End Game, and normal application close. Look for one `Save before exit took` line per exit. Repeat after victory or defeat and check that no exit autosave is created. Check a write failure for `Save on exit failed:` and verify that the warning appears with the reason and that **Exit without saving** leaves.
 - With a backed-up save library, set `MaxSaves = 2` and make quick saves. Look for `Deleted old quick save '<name>' (MaxSaves = 2)`. Check that the new save, named saves, and saves of older versions remain.
 

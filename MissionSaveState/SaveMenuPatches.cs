@@ -20,6 +20,9 @@ namespace MissionSaveState;
 
 internal static class SaveMenuPatches
 {
+    // Tells the buttons of the mod from the game's grey, green, yellow and red ones.
+    private static readonly Color ModTint = new Color(0.3f, 0.65f, 1f);
+
     private sealed class MenuState
     {
         internal MenuButtons Buttons;
@@ -230,6 +233,23 @@ internal static class SaveMenuPatches
         }
     }
 
+    // A double-click in the Saves tab presses the picker's confirm button. The mission editor has no MissionPicker.
+    [HarmonyPatch(typeof(MissionSelectListItem), "Awake")]
+    private static class DoubleClickInPicker
+    {
+        private static void Postfix(MissionSelectListItem __instance) =>
+            DoubleClick.Add(__instance.Button, () => InSavesTab(__instance) ? __instance.Value.Key.Key : null, () =>
+            {
+                var picker = __instance.GetComponentInParent<MissionPicker>();
+                var confirm = picker != null ? ReadField<Button>(picker, "confirmButton") : null;
+                if (confirm != null && confirm.IsInteractable())
+                    confirm.onClick.Invoke();
+            });
+
+        private static bool InSavesTab(MissionSelectListItem item) =>
+            ReadField<MissionGroup>(item.Value.Menu, "activeGroup") == SavesGroup.Instance;
+    }
+
     internal static Button Clone(Button original, string title, int index, UnityEngine.Events.UnityAction action)
     {
         var button = UnityEngine.Object.Instantiate(original, original.transform.parent, false);
@@ -242,6 +262,9 @@ internal static class SaveMenuPatches
                 label.text = title;
             else
                 button.GetComponentInChildren<Text>(true).text = title;
+
+            if (button.image != null)
+                button.image.color = ModTint;
 
             // A fresh event removes the cloned prefab's persistent Missions listener too.
             button.onClick = new Button.ButtonClickedEvent();

@@ -10,10 +10,12 @@ Long mission and need to stop? Press a key, quit, and come back tomorrow with th
 
 ## How it works
 
-1. **Save:** press **F10** during a mission for a quick save, or open the pause menu and choose **Save Mission** to save under a name of your choice. You'll see "Mission saved" and hear a chime.
+1. **Save:** press **F10** during a mission for a quick save, or open the pause menu and choose **Save** to save under a name of your choice. You'll see "Mission saved" and hear a chime.
 2. **Quick Load:** press **F9** or choose **Quick Load** in the pause menu to load the newest save of the mission you're playing, whatever its name is. Handy for practising a manoeuvre.
 3. **Continue:** on the main menu, **Continue** jumps straight into your newest save.
-4. **Load Save:** on the main menu and in the pause menu, opens the list of all saves. From here you load, rename and delete them.
+4. **Load Save** on the main menu and **Load** in the pause menu open the list of saves. Double-click a save to load it, or select it to load, rename or delete it. In the pause menu the list starts with the saves of the mission you're playing; **All missions** shows the rest.
+
+The buttons this mod adds to the menus are blue. A double-click also starts a save under **Missions > Saves**.
 
 If you leave or restart a mission and have not saved in the last 30 seconds, the game asks first: **Save and exit**, **Exit without saving** or **Cancel**. Alt+F4 asks too, and a second Alt+F4 always closes the game.
 
@@ -29,7 +31,7 @@ Only the host can save. Such a save is marked **Co-op**, and **Load** and **Cont
 
 ## Install
 
-Mission Save State 0.11.0 supports Nuclear Option 0.35 (Unity 6).
+Mission Save State 0.12.0 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
@@ -52,7 +54,7 @@ Change these with the F1 menu (if you have [ConfigurationManager](https://github
 | Restore the camera view | On | Keeps your cockpit or third-person view when your saved aircraft spawns. |
 | Main menu: Continue | On | Shows Continue on the main menu. |
 | Main menu: Load Save | On | Shows Load Save on the main menu. |
-| Pause menu: Save Mission | On | Shows Save Mission in the pause menu. F10 still works. |
+| Pause menu: Save | On | Shows Save in the pause menu. F10 still works. |
 | Pause menu: Quick Load | On | Shows Quick Load in the pause menu. F9 still works. |
 
 In the cfg file the settings have their older names, for example `MaxSaves` for *Quick saves to keep*.
