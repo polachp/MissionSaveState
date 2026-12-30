@@ -31,9 +31,9 @@ internal static class PauseAndExitPatches
                     var primary = (Button)AccessTools.DeclaredField(typeof(LeaderboardMenu), "primaryActionButton")
                         .GetValue(__instance);
                     int index = primary.transform.GetSiblingIndex() + 1;
-                    save = SaveMenuPatches.Clone(primary, "Save Mission", index,
+                    save = SaveMenuPatches.Clone(primary, "Save", index,
                         () => SavesWindow.Open(save: true));
-                    load = SaveMenuPatches.Clone(primary, "Load Save", index + 1,
+                    load = SaveMenuPatches.Clone(primary, "Load", index + 1,
                         () => SavesWindow.Open(save: false));
                     quickLoad = SaveMenuPatches.Clone(primary, "Quick Load", index + 2,
                         () => Plugin.Instance?.RequestQuickLoad());

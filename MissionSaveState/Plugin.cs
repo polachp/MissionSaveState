@@ -73,7 +73,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             "Shows the button that loads your newest save."));
         showLoadSaveButton = Config.Bind("Main Menu", "ShowLoadSaveButton", true, InF1("Buttons in the main menu", "Load Save",
             "Shows the button that opens the list of saves. They are also under Missions > Saves."));
-        showPauseSaveButton = Config.Bind("Pause Menu", "ShowSaveButton", true, InF1("Buttons in the pause menu", "Save Mission",
+        showPauseSaveButton = Config.Bind("Pause Menu", "ShowSaveButton", true, InF1("Buttons in the pause menu", "Save",
             "Shows the button that saves under a name of your choice. The quick save key works without it."));
         showPauseQuickLoadButton = Config.Bind("Pause Menu", "ShowQuickLoadButton", true, InF1("Buttons in the pause menu", "Quick Load",
             "Shows the button that loads the newest save of the running mission. The quick load key works without it."));

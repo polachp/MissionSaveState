@@ -83,7 +83,7 @@ internal static class SavesWindow
                 return;
             saving = save;
             inMission = GameManager.gameState != GameState.Menu;
-            allMissions = !save;
+            allMissions = !inMission;
             mission = inMission ? SavesGroup.TitleOf(MissionManager.CurrentMission) : null;
             selected = select;
             ask = Ask.Nothing;
@@ -97,12 +97,16 @@ internal static class SavesWindow
                 PushButton(panel, "Save", Width - Pad - 148f, top, 148f, 42f, Green, SaveNew);
                 top += 58f;
             }
-            list = Box(panel, "List", Pad, top, ListWidth, Height - top - 60f, Dark);
-            pane = Box(panel, "Details", PaneX, top, PaneWidth, Height - top - 60f, null);
-            status = Label(panel, message ?? "", Pad, Height - 48f, Width - 2f * Pad, 32f, 17f, Green);
+            list = Box(panel, "List", Pad, top, ListWidth, Height - top - 80f, Dark);
+            pane = Box(panel, "Details", PaneX, top, PaneWidth, Height - top - 80f, null);
+            const float backWidth = 220f, statusX = Pad + backWidth + 20f;
+            status = Label(panel, message ?? "", statusX, Height - 65f, Width - statusX - Pad, 50f, 17f, Green);
+            status.textWrappingMode = TextWrappingModes.Normal;
             if (message != null)
                 status.color = Yellow;
             Filters();
+            // Text, size and tint of the Back button in the game's own menus.
+            PushButton(panel, "< BACK", Pad, Height - 65f, backWidth, 50f, Red, Back, 24f);
             Reload();
             if (save)
             {
@@ -461,7 +465,7 @@ internal static class SavesWindow
             selected = saving ? null : shown.FirstOrDefault()?.Key;
         if (shown.Count == 0)
         {
-            Label(list, "No saves yet.", 14f, 12f, 400f, 28f, 17f, Grey);
+            Label(list, allMissions ? "No saves yet." : "No saves of this mission yet.", 14f, 12f, 400f, 28f, 17f, Grey);
             return;
         }
 
@@ -488,6 +492,8 @@ internal static class SavesWindow
                     Paint(button, other.Key == selected);
                 Question(Ask.Nothing, focus: false);
             });
+            if (!saving)
+                DoubleClick.Add(row, () => save.Key, () => Guard(() => Load(save)));
             Paint(row, save.Key == selected);
             rowButtons.Add((save, row));
             Label(row.transform, save.Name, 12f, 5f, rowWidth - 190f, 26f, 18f, Color.white);
@@ -733,21 +739,24 @@ internal static class SavesWindow
         var button = box.gameObject.AddComponent<Button>();
         box.gameObject.AddComponent<CancelRelay>();
         button.targetGraphic = box.GetComponent<Image>();
-        button.onClick.AddListener(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                Broken(ex);
-            }
-        });
+        button.onClick.AddListener(() => Guard(action));
         return button;
     }
 
-    private static Button PushButton(Transform parent, string text, float x, float y, float width, float height, Color tint, Action action)
+    private static void Guard(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            Broken(ex);
+        }
+    }
+
+    private static Button PushButton(Transform parent, string text, float x, float y, float width, float height, Color tint, Action action,
+        float textSize = 18f)
     {
         var box = Box(parent, text, x, y, width, height, tint);
         var image = box.GetComponent<Image>();
@@ -755,7 +764,7 @@ internal static class SavesWindow
         image.type = Image.Type.Sliced;
         var button = AddButton(box, action);
         button.colors = Colors(new Color(0.396f, 0.412f, 0.431f), new Color(0.55f, 0.57f, 0.63f), new Color(0.706f, 0.733f, 0.784f));
-        Label(box, text, 0f, 0f, width, height, 18f, Color.white, TextAlignmentOptions.Center);
+        Label(box, text, 0f, 0f, width, height, textSize, Color.white, TextAlignmentOptions.Center);
         return button;
     }
 
@@ -830,4 +839,34 @@ internal static class SavesWindow
 internal sealed class CancelRelay : MonoBehaviour, ICancelHandler
 {
     public void OnCancel(BaseEventData eventData) => SavesWindow.Back();
+}
+
+// Two clicks on the row of the same save. It runs after the row's own Button, which selects the save.
+internal sealed class DoubleClick : MonoBehaviour, IPointerClickHandler
+{
+    private static string lastKey;
+    private static float lastAt;
+
+    private Func<string> key;
+    private Action action;
+
+    internal static void Add(Button row, Func<string> key, Action action)
+    {
+        var click = row.gameObject.AddComponent<DoubleClick>();
+        click.key = key;
+        click.action = action;
+    }
+
+    // Not eventData.clickCount: the first click in the game's picker reads the save, and that time must not count.
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData.button != PointerEventData.InputButton.Left)
+            return;
+        string clicked = key();
+        bool twice = clicked != null && clicked == lastKey && Time.realtimeSinceStartup - lastAt < 0.5f;
+        lastKey = twice ? null : clicked;
+        lastAt = Time.realtimeSinceStartup;
+        if (twice)
+            action();
+    }
 }
