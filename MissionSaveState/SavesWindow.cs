@@ -176,8 +176,8 @@ internal static class SavesWindow
         {
             if (root == null)
             {
-                // Closed, or gone with its scene.
-                if (WarningOpen)
+                // Gone with its scene: nothing of it may stay for the next window.
+                if (root is not null)
                     Close();
                 if (Time.frameCount > closedFrame + 1 && !BackHeld())
                     Release();
