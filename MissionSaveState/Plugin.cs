@@ -16,6 +16,9 @@ namespace MissionSaveState;
 [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
 public sealed partial class Plugin : BaseUnityPlugin
 {
+    // Written into saves. The suffix tells this fork from an upstream release with the same number.
+    internal const string SaveModVersion = MyPluginInfo.PLUGIN_VERSION + "-polachp";
+
     internal static Plugin Instance { get; private set; }
     private ManualLogSource log;
     private PluginHost host;
@@ -307,7 +310,7 @@ public sealed partial class Plugin : BaseUnityPlugin
     }
 
     // The worker only touches disk. Waiting here cannot depend on Unity's player loop.
-    private string SaveNow(string action)
+    private string SaveNow(string action, string kind)
     {
         saving = true;
         try
@@ -315,8 +318,8 @@ public sealed partial class Plugin : BaseUnityPlugin
             float started = Time.realtimeSinceStartup;
             var timer = Stopwatch.StartNew();
             var mission = MissionManager.CurrentMission;
-            var save = new Snapshot(log, mission).Prepare(timer, SaveInfo.Quick);
-            var disk = WriteSave(save, SaveInfo.Quick, null, maxSaves.Value, LoadedSave(mission));
+            var save = new Snapshot(log, mission).Prepare(timer, kind);
+            var disk = WriteSave(save, kind, null, maxSaves.Value, LoadedSave(mission));
             Succeeded(mission, save, null, started, timer, disk, autosave: true);
             return null;
         }
@@ -352,7 +355,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             if (ReferenceEquals(exitAttempt, mission))
                 return;
             Leave(mission);
-            SaveNow("Save on exit");
+            SaveNow("Save on exit", SaveInfo.Quick);
         }
         catch (Exception ex)
         {
@@ -377,7 +380,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             float age = Time.realtimeSinceStartup - safeAt;
             if (saveOnExit.Value)
             {
-                problem = SaveNow("Save on exit");
+                problem = SaveNow("Save on exit", SaveInfo.Quick);
                 if (problem == null)
                 {
                     Leave(mission);
@@ -393,7 +396,7 @@ public sealed partial class Plugin : BaseUnityPlugin
                 : LoadedSave(mission) != null ? $"Not saved since it was loaded {SaveStore.Ago(age)}." : "Never saved.";
             SavesWindow.OpenWarning("Mission not saved. " + last, problem, () =>
             {
-                string reason = UnavailableReason() ?? SaveNow("Save before exit");
+                string reason = UnavailableReason() ?? SaveNow("Save before exit", SaveInfo.Named);
                 if (reason != null)
                     return reason;
                 Leave(mission);

@@ -75,7 +75,7 @@ internal sealed class SaveState
         var state = new SaveState
         {
             Version = SupportedVersion,
-            ModVersion = MyPluginInfo.PLUGIN_VERSION,
+            ModVersion = Plugin.SaveModVersion,
             GameVersion = Application.version,
             MissionName = saveName,
             SavedAtUtc = DateTime.UtcNow

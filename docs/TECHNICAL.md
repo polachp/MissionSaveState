@@ -1,6 +1,6 @@
 # Mission Save State: technical notes
 
-Mission Save State 0.10.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+Mission Save State 0.11.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
@@ -41,9 +41,9 @@ The git history starts with 0.6.3, which already wrote version 5. The rows for 1
 | 0.7.1 | `cameraView` |
 | 0.9.0 | `cockpit`, `tracking` |
 | 0.10.0 | `world`, `traits`, and `reserveVehicles` and `ignoreCargoSupply` in `campaign` |
-| after 0.10.0 | `modVersion`, `gameVersion` |
+| 0.11.0 (this fork) | `modVersion`, `gameVersion` |
 
-`modVersion` and `gameVersion` say what made the save. Overwriting writes the current ones, and a rename keeps them because it does not touch the sidecar. Raise `version` only when the current plugin could not read the new sidecar otherwise.
+`modVersion` and `gameVersion` say what made the save. This fork writes `modVersion` with the suffix `-polachp`, for example `0.11.0-polachp`, because an upstream release can have the same number with different content. Overwriting writes the current ones, and a rename keeps them because it does not touch the sidecar. Raise `version` only when the current plugin could not read the new sidecar otherwise.
 
 ### Existing saves
 
@@ -80,7 +80,7 @@ A co-op save opens the multiplayer menu, shows `CreateLobbyModal`, and passes th
 
 ### Leaving without saving
 
-The click handlers of `QuitMissionButton` and `RestartMissionButton` ask `Plugin.MayExit` first. Alt+F4 goes through `Application.wantsToQuit`, which can refuse to close. A second try while the warning is open always closes the game. The warning appears if the last save, or the start of the mission, is more than 30 seconds old, and not after victory or defeat, for a client, during loading, or in a mission played from the editor. With `SaveOnExit` on it appears only if that save fails. `Save and exit` makes a quick save, and the exit goes on only if it is written.
+The click handlers of `QuitMissionButton` and `RestartMissionButton` ask `Plugin.MayExit` first. Alt+F4 goes through `Application.wantsToQuit`, which can refuse to close. A second try while the warning is open always closes the game. The warning appears if the last save, or the start of the mission, is more than 30 seconds old, and not after victory or defeat, for a client, during loading, or in a mission played from the editor. With `SaveOnExit` on it appears only if that save fails. `Save and exit` makes a named save with an automatic name, so `MaxSaves` never deletes it, and the exit goes on only if it is written.
 
 ### Camera view
 

@@ -113,10 +113,10 @@ try {
     string sidecar = Path.Combine(plain.Folder, "savestate.json"), good = File.ReadAllText(sidecar);
     string Problem(string content) { File.WriteAllText(sidecar, content); return SaveStore.LoadProblem(plain.Folder); }
     Check(plain.ModVersion == null && plain.GameVersion == null && SaveStore.LoadProblem(plain.Folder) == null, "a save without versions loads");
-    Check(Problem(good.Replace("\"version\":5,", "\"version\":5,\"modVersion\":\"0.11.0\",\"gameVersion\":\"0.35.4\",")) == null, "a save with versions loads");
+    Check(Problem(good.Replace("\"version\":5,", "\"version\":5,\"modVersion\":\"0.11.0-polachp\",\"gameVersion\":\"0.35.4\",")) == null, "a save with versions loads");
     SaveStore.Rename(plain, "renamed");
     SaveInfo versions = SaveStore.Read(plain.Folder);
-    Check(versions.Name == "renamed" && versions.ModVersion == "0.11.0" && versions.GameVersion == "0.35.4", "a rename keeps the versions");
+    Check(versions.Name == "renamed" && versions.ModVersion == "0.11.0-polachp" && versions.GameVersion == "0.35.4", "a rename keeps the versions");
     Check(Problem(good.Replace("\"version\":5", "\"version\":1")) == null, "format 1 loads");
     foreach (string version in new[] { "6", "0", "\"5\"", "null", "99999999999999999999999" })
         Check(Problem(good.Replace("\"version\":5", "\"version\":" + version))?.Contains("save format") == true, "format " + version + " is refused");

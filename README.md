@@ -19,7 +19,7 @@ If you leave or restart a mission and have not saved in the last 30 seconds, the
 
 ### Quick saves and named saves
 
-A quick save (F10, **Save and exit**, or the setting *Quick save when leaving*) gets its name automatically. The mod keeps the 10 newest quick saves and deletes older ones. A save you named or renamed is never deleted automatically, and neither is a save from an older version of the mod.
+A quick save (F10 or the setting *Quick save when leaving*) gets its name automatically. The mod keeps the 10 newest quick saves and deletes older ones. A save you named or renamed is never deleted automatically, and neither is one made with **Save and exit** or a save from an older version of the mod.
 
 A save made with another version of the game is marked in the list and can still be loaded. A save that is damaged or made by a newer version of the mod with another save format is not loaded, and the game says why.
 
@@ -29,7 +29,7 @@ Only the host can save. Such a save is marked **Co-op**, and **Load** and **Cont
 
 ## Install
 
-Mission Save State 0.10.0 supports Nuclear Option 0.35 (Unity 6).
+Mission Save State 0.11.0 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
