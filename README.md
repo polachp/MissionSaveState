@@ -10,14 +10,26 @@ Long mission and need to stop? Press a key, quit, and come back tomorrow with th
 
 ## How it works
 
-1. **Save:** press **F10** during a mission, or open the pause menu and choose **Save Mission**. You'll see "Mission saved" and hear a chime.
-2. **Quick Load:** press **F9** or choose **Quick Load** in the pause menu to reload the newest save of the mission you're playing. Handy for practising a manoeuvre.
+1. **Save:** press **F10** during a mission for a quick save, or open the pause menu and choose **Save Mission** to save under a name of your choice. You'll see "Mission saved" and hear a chime.
+2. **Quick Load:** press **F9** or choose **Quick Load** in the pause menu to load the newest save of the mission you're playing, whatever its name is. Handy for practising a manoeuvre.
 3. **Continue:** on the main menu, **Continue** jumps straight into your newest save.
-4. **Load Save:** opens the new **Saves** tab, where you can pick any save.
+4. **Load Save:** on the main menu and in the pause menu, opens the list of all saves. From here you load, rename and delete them.
+
+If you leave or restart a mission and have not saved in the last 30 seconds, the game asks first: **Save and exit**, **Exit without saving** or **Cancel**. Alt+F4 asks too, and a second Alt+F4 always closes the game.
+
+### Quick saves and named saves
+
+A quick save (F10 or the setting *Quick save when leaving*) gets its name automatically. The mod keeps the 10 newest quick saves and deletes older ones. A save you named or renamed is never deleted automatically, and neither is one made with **Save and exit** or a save from an older version of the mod.
+
+A save made with another version of the game is marked in the list and can still be loaded. A save that is damaged or made by a newer version of the mod with another save format is not loaded, and the game says why.
+
+### Co-op
+
+Only the host can save. Such a save is marked **Co-op**, and **Load** and **Continue** open the game's screen for a new lobby with the save selected. To play it alone, choose it under **Missions > Saves**. Quick Load does not load co-op saves.
 
 ## Install
 
-Mission Save State 0.10.0 supports Nuclear Option 0.35 (Unity 6).
+Mission Save State 0.11.0 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
@@ -31,17 +43,19 @@ Change these with the F1 menu (if you have [ConfigurationManager](https://github
 
 | Setting | Default | What it does |
 |---|---|---|
-| Save shortcut | F10 | The key that saves. |
-| Quick load shortcut | F9 | Loads the newest save of the current mission. |
-| Confirm quick load | Off | Press twice within three seconds to load. |
-| Save on exit | Off | Saves automatically when you leave or restart a mission or close the game, unless the mission is already won or lost. |
-| Play save sound | On | Plays a chime when a save finishes. |
-| Max saves | 10 | Keeps your 10 newest saves and deletes older ones automatically. Set 0 to keep every save. |
-| Continue button | On | Shows Continue on the main menu. |
-| Load Save button | On | Shows Load Save on the main menu. |
-| Save Mission button | On | Shows Save Mission in the pause menu. F10 still works. |
-| Quick Load button | On | Shows Quick Load in the pause menu. F9 still works. |
-| Restore camera view | On | Keeps your cockpit or third-person view when your saved aircraft spawns. |
+| Quick save key | F10 | Makes a quick save at once. |
+| Quick saves to keep | 10 | Keeps the newest quick saves and deletes older ones after the next quick save. Named saves are never deleted. Set 0 to keep all. |
+| Quick save when leaving | Off | Makes a quick save when you leave or restart a mission or close the game, unless the mission is already won or lost. The question about leaving then does not appear. |
+| Sound after saving | On | Plays a chime when a save finishes. |
+| Quick load key | F9 | Loads the newest save of the current mission. |
+| Ask before quick load | Off | Press twice within three seconds to load. |
+| Restore the camera view | On | Keeps your cockpit or third-person view when your saved aircraft spawns. |
+| Main menu: Continue | On | Shows Continue on the main menu. |
+| Main menu: Load Save | On | Shows Load Save on the main menu. |
+| Pause menu: Save Mission | On | Shows Save Mission in the pause menu. F10 still works. |
+| Pause menu: Quick Load | On | Shows Quick Load in the pause menu. F9 still works. |
+
+In the cfg file the settings have their older names, for example `MaxSaves` for *Quick saves to keep*.
 
 Your saves are always available under **Missions > Saves**.
 
@@ -62,7 +76,9 @@ Your saves are always available under **Missions > Saves**.
 
 ## Your saves
 
-Saves are stored in `%USERPROFILE%\AppData\LocalLow\Shockfront\NuclearOption\MissionSaves\`, one folder per save. To delete or back up a save, close the game and delete or copy its folder.
+Saves are stored in `%USERPROFILE%\AppData\LocalLow\Shockfront\NuclearOption\MissionSaves\`, one folder per save. The folder has the mission's title and the time of the save. The name you gave is in the `save.json` inside. To back up a save, close the game and copy its folder.
+
+Mod version 0.10.0 and older can load the new saves too, but they do not know named saves: their `MaxSaves` counts and deletes all of them. Set it to 0 before you go back to an older version.
 
 ## Report a bug
 

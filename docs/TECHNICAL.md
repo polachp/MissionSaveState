@@ -1,6 +1,6 @@
 # Mission Save State: technical notes
 
-Mission Save State 0.10.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+Mission Save State 0.11.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
@@ -12,11 +12,38 @@ Startup logs `Running from a persistent host object.` If the BepInEx component i
 
 The first launch with the mod moves eligible saves from the old User library to Saves. The game can also list played saves in Recent. User and All contain the regular mission library.
 
-Saves live in `%USERPROFILE%/AppData/LocalLow/Shockfront/NuclearOption/MissionSaves/`, one folder per save with the mission JSON and a `savestate.json` sidecar. `MaxSaves` only prunes recognized folders in `MissionSaves`. It uses the time recorded in the sidecar or the folder’s last write time for older saves. Pruning runs in the background. If the game closes before it finishes, the next launch resumes it while the limit is enabled.
+Saves live in `%USERPROFILE%/AppData/LocalLow/Shockfront/NuclearOption/MissionSaves/`, one folder per save with the mission JSON and a `savestate.json` sidecar. A save also has a small `save.json` with what the list shows: `name`, `kind` (`named` or `quick`), `mission` (the mission's own title), `savedAtUtc`, `playedSeconds`, `aircraft` (the game's type key), and `coop`. The folder and the mission file keep the name `<mission title> - save <date and time>`, so older versions of the mod still find them. A rename rewrites only `save.json`.
+
+A save without a readable `save.json`, or with a kind the plugin does not know, counts as named. Its title and time come from the folder name and the sidecar.
+
+`MaxSaves` counts and deletes only saves with `kind` = `quick`. It runs in the worker right after a quick save is written. The save just written and the save the running mission was loaded from always stay. A folder is first renamed to `.pending-<id>` and then deleted, so a save with a file in use stays whole.
+
+Overwriting writes the new save to a folder of its own. The old folder is deleted only after all new files are flushed to disk and the folder has its final name. If anything fails before that, the old save is untouched.
+
+`SaveStore.cs` and `PreparedSave.cs` hold this logic without Unity. `dotnet run --project tests/SaveStoreCheck` checks it on made-up saves in a temporary folder. With a folder of real saves as an argument it also lists them, read only. It needs the installed game for `Newtonsoft.Json.dll`.
 
 ## Sidecar versions
 
-The plugin reads sidecar versions 1 to 5 from both Saves and the legacy User group. If a sidecar is missing, unsupported, or mismatched, the game uses its normal startup. The mission editor keeps its User library.
+The plugin reads sidecar versions 1 to 5 from both Saves and the legacy User group. A save without a sidecar uses the game's normal startup. A save whose sidecar has another version, is damaged, incomplete, or belongs to another save is not loaded from the window, Continue, F9, or the game's mission picker, and the reason is shown. The mission editor keeps its User library.
+
+| `version` | What it added | Written by |
+|---|---|---|
+| 1 | Objectives, destroyed units and buildings, spawned static units | Before the public history |
+| 2 | `campaign`: factions, factories, player, ammo, mission time | Before the public history |
+| 3 | `continuity`: damage, parked aircraft, orders | Before the public history |
+| 4 | `hangars` | Before the public history |
+| 5 | Detached parts in `continuity` | 0.6.3 and all later versions |
+
+The git history starts with 0.6.3, which already wrote version 5. The rows for 1 to 4 are read from the code that still loads them. Later versions added optional fields without a new number, because older versions of the mod ignore fields they do not know:
+
+| Mod | Fields added to version 5 |
+|---|---|
+| 0.7.1 | `cameraView` |
+| 0.9.0 | `cockpit`, `tracking` |
+| 0.10.0 | `world`, `traits`, and `reserveVehicles` and `ignoreCargoSupply` in `campaign` |
+| 0.11.0 (this fork) | `modVersion`, `gameVersion` |
+
+`modVersion` and `gameVersion` say what made the save. This fork writes `modVersion` with the suffix `-polachp`, for example `0.11.0-polachp`, because an upstream release can have the same number with different content. Overwriting writes the current ones, and a rename keeps them because it does not touch the sidecar. Raise `version` only when the current plugin could not read the new sidecar otherwise.
 
 ### Existing saves
 
@@ -24,13 +51,13 @@ After the main menu finishes loading, a one-time migration scans the default `Mi
 
 ### Menu and migration checks
 
-The `Main Menu` config section controls the Continue and Load Save shortcuts. Changes are applied on the next main-menu update. Test all four visibility combinations with a controller or keyboard and check that focus moves to a visible button when its current button is hidden.
+The `Main Menu` config section controls the Continue and Load Save shortcuts. Load Save opens the window with saves. Changes are applied on the next main-menu update. Test all four visibility combinations with a controller or keyboard and check that focus moves to a visible button when its current button is hidden.
 
-The `Pause Menu` section controls the Save Mission and Quick Load buttons. Setting changes apply on the next pause-menu update, or when the menu opens. The shared button layout removes hidden buttons from navigation. Test all four combinations and verify F10 and F9 still work when both buttons are hidden.
+The `Pause Menu` section controls the Save Mission and Quick Load buttons. Load Save is always there for the host. Setting changes apply on the next pause-menu update, or when the menu opens. The shared button layout removes hidden buttons from navigation. Test all four combinations and verify F10 and F9 still work when both buttons are hidden.
 
 ### Quick Load
 
-Quick Load uses the newest matching mission JSON by write time in the Saves group. It compares mission titles after stripping save timestamps, collision numbers, and migration suffixes. It applies the game's filename character rules and compares case-insensitively. Original missions and saves made from a reloaded save share the same base title. Missions with identical normalized titles share a save history.
+Quick Load uses the newest save of the mission, by the time stored in the save. It compares the mission titles stored in the saves, for older saves the title from the folder name without save timestamps, collision numbers, and migration suffixes. It leaves out characters not allowed in file names and compares case-insensitively. Original missions and saves made from a reloaded save share the same base title. Missions with identical normalized titles share a save history.
 
 F9 and the pause button share confirmation, availability checks, and the restart path. Quick Load uses the native restart eligibility rule, including hosted auto-start sessions. A win or loss still permits a reload. A pending save write or the save cooldown blocks it. The transition reads the chosen save before stopping the current mission and uses the same loading screen, shutdown sequence, and offline host startup as Restart Mission. The loaded Saves-group key is carried into normal sidecar restoration. SaveOnExit skips the transition.
 
@@ -38,6 +65,22 @@ F9 and the pause button share confirmation, availability checks, and the restart
 - Enable `ConfirmQuickLoad` and rebind the shortcut. Verify the prompt shows the new shortcut, expires after three seconds, and can be confirmed with either the shortcut or the pause button.
 - Press F9 during a save or its cooldown, with no matching save, and as a multiplayer client. Check the corresponding feedback. With an unreadable matching save, check that the active mission stays running.
 - With `SaveOnExit` enabled, look for `Quick loading mission save '<name>'.` and `Found sidecar v5 for '<name>'.` on a v5 reload. Check that the transition does not create a new save.
+
+### The window with saves
+
+`SavesWindow.cs` builds the window from code on its own canvas, with the font and the button sprite of the menu it opens from. While it is open:
+
+- Root canvases below are not interactable (`CanvasGroup`), so neither a controller nor another mod's Esc reaches their buttons.
+- The Rewired keyboard is off and `InputFieldChecker.InsideInputField` is on. `GameplayUI`, `AircraftSelectionMenu`, `CameraControlUI`, and the chase camera's number keys are skipped. The shortcuts of the mod do nothing.
+- All of this ends only after the Esc or Pause press that closed the window is released, because the game and the mod can see one press in different frames.
+
+Saves of other missions load from the pause menu too: the restart path stops the session, goes through the main menu scene, and starts the map of the save, as Continue does.
+
+A co-op save opens the multiplayer menu, shows `CreateLobbyModal`, and passes the save to its `OnMissionConfirmed`. The lobby gets the mission's own title, not the name of the save. The same happens to a mission without the single-player tag loaded from the main menu.
+
+### Leaving without saving
+
+The click handlers of `QuitMissionButton` and `RestartMissionButton` ask `Plugin.MayExit` first. Alt+F4 goes through `Application.wantsToQuit`, which can refuse to close. A second try while the warning is open always closes the game. The warning appears if the last save, or the start of the mission, is more than 30 seconds old, and not after victory or defeat, for a client, during loading, or in a mission played from the editor. With `SaveOnExit` on it appears only if that save fails. `Save and exit` makes a named save with an automatic name, so `MaxSaves` never deletes it, and the exit goes on only if it is written.
 
 ### Camera view
 
@@ -82,10 +125,10 @@ Run it after each game update and whenever a new outcome type appears in `Nuclea
 
 - Launch the game with a legacy save and a regular User mission. Look for `Migrated mission save '<name>' to '<path>'.` or `Could not migrate mission save '<name>':`. Check that the legacy save appears in Saves, and the regular mission is still in User and All.
 - Save with **F10** and look for `Saved '<name>' to '<path>'.` with the path under `MissionSaves`. Return to the main menu. Use keyboard or controller navigation to reach **Load Save** and **Continue**.
-- Choose **Load Save** and look for `Opened the Saves mission tab.` Choose **Continue** with two saves, including a vanilla Domination save as the newest. Check that it starts directly on the default map and logs `Continuing mission save '<name>'.` followed by the sidecar load lines below. With an unreadable or multiplayer-only newest save, check the failure notification and the Saves tab fallback.
+- Choose **Load Save** and check that the window opens. Choose **Continue** with two saves, including a vanilla Domination save as the newest. Check that it starts directly on the default map and logs `Continuing mission save '<name>'.` followed by the sidecar load lines below. With an unreadable newest save, check that the window opens with the reason. With a co-op newest save, check that the create-lobby screen opens with it selected.
 - Save in flight, on the map, and from **Save Mission** while paused. Check the confirmation and sound, the two-second repeat guard, and that pause navigation and selection remain usable. The `Saved '<name>' to '<path>'.` line breaks out capture, serialization, and disk time. A client should lack the pause button and receive a host-only message on F10.
-- With `SaveOnExit` on, check Quit to Menu, Restart, hosted End Game, and normal application close. Look for one `Exit autosave took` line per exit. Repeat after victory or defeat and check that no exit autosave is created. Check a write failure for `Save on exit failed:` and verify that exit still proceeds.
-- With a backed-up save library, set `MaxSaves = 2` and write another save. Look for `Deleted old save '<name>' (MaxSaves = 2)`. Check that the new save remains in Saves and regular User missions are still present.
+- With `SaveOnExit` on, check Quit to Menu, Restart, hosted End Game, and normal application close. Look for one `Save before exit took` line per exit. Repeat after victory or defeat and check that no exit autosave is created. Check a write failure for `Save on exit failed:` and verify that the warning appears with the reason and that **Exit without saving** leaves.
+- With a backed-up save library, set `MaxSaves = 2` and make quick saves. Look for `Deleted old quick save '<name>' (MaxSaves = 2)`. Check that the new save, named saves, and saves of older versions remain.
 
 ## What the export captures
 

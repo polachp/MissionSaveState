@@ -15,7 +15,8 @@ public sealed partial class Plugin
     private (Mission Source, MissionKey Target, float ExpiresAt)? quickLoadConfirmation;
     private bool quickLoadInProgress;
 
-    private string QuickLoadUnavailableReason()
+    // hosting: the window may also end a hosted multiplayer game, quick load only what the game can restart.
+    private string QuickLoadUnavailableReason(bool hosting = false)
     {
         if (quickLoadInProgress || NetworkManagerNuclearOption.IsLoadingScene)
             return "Wait until the mission finishes loading.";
@@ -24,7 +25,7 @@ public sealed partial class Plugin
             || (GameManager.gameState != GameState.SinglePlayer && GameManager.gameState != GameState.Multiplayer))
             return "No mission is running.";
         if (!NetworkManagerNuclearOption.IsLoaded || !NetworkManagerNuclearOption.i.Server.Active
-            || !RestartMissionButton.RestartAllowed())
+            || !(hosting || RestartMissionButton.RestartAllowed()))
             return "Quick load is available in single-player and on hosted auto-start servers.";
         if (ReferenceEquals(exitAttempt, mission))
             return "The mission is closing.";
@@ -34,6 +35,10 @@ public sealed partial class Plugin
             return "Wait a moment after saving before using quick load.";
         return null;
     }
+
+    internal bool CanOfferLoad() => !quickLoadInProgress && !NetworkManagerNuclearOption.IsLoadingScene
+        && MissionManager.CurrentMission != null && MissionManager.IsRunning
+        && NetworkManagerNuclearOption.IsLoaded && NetworkManagerNuclearOption.i.Server.Active;
 
     internal bool CanOfferQuickLoad() => QuickLoadUnavailableReason() == null;
 
@@ -53,11 +58,26 @@ public sealed partial class Plugin
             }
 
             var source = MissionManager.CurrentMission;
-            key = SavesGroup.Instance.Newest(source.Name ?? MissionSaveLoad.UNTITLED_NAME);
+            var save = SavesGroup.Newest(SavesGroup.TitleOf(source));
+            key = save == null ? (MissionKey?)null : SavesGroup.KeyOf(save);
             if (!key.HasValue)
             {
                 quickLoadConfirmation = null;
                 feedback.Show($"No save for this mission yet. Press {saveShortcut.Value} to save.", overlay: true);
+                return;
+            }
+
+            string problem = SaveStore.LoadProblem(save.Folder);
+            if (problem != null)
+            {
+                quickLoadConfirmation = null;
+                feedback.Show($"Quick load of '{save.Name}': {problem}", overlay: true);
+                return;
+            }
+            if (save.Coop)
+            {
+                quickLoadConfirmation = null;
+                feedback.Show($"The newest save '{save.Name}' is a co-op save. Use Load Save in the pause menu to host it.", overlay: true);
                 return;
             }
 
@@ -75,7 +95,7 @@ public sealed partial class Plugin
             quickLoadInProgress = true;
             try
             {
-                await RestartFromSave(source, key.Value, CameraViewProgress.Capture(log));
+                await RestartFromSave(source, key.Value, keepView: true);
             }
             finally
             {
@@ -93,10 +113,57 @@ public sealed partial class Plugin
         }
     }
 
-    private async UniTask RestartFromSave(Mission source, MissionKey key, CameraViewProgress liveView)
+    // From the window in the pause menu, a save of any mission. Returns why it cannot start, or null.
+    internal string LoadFromPause(SaveInfo save)
+    {
+        string unavailable = QuickLoadUnavailableReason(hosting: true) ?? SaveStore.LoadProblem(save.Folder);
+        if (unavailable == null)
+            LoadFromPauseAsync(save).Forget();
+        return unavailable;
+    }
+
+    private async UniTask LoadFromPauseAsync(SaveInfo save)
+    {
+        quickLoadInProgress = true;
+        try
+        {
+            var network = NetworkManagerNuclearOption.i;
+            if (NetworkManagerNuclearOption.HasOtherPlayers(out _))
+            {
+                // As the game does when the host quits.
+                network.Server.SendToAll(default(HostEndedMessage), authenticatedOnly: false, excludeLocalPlayer: true);
+                await UniTask.Delay(100, ignoreTimeScale: true);
+            }
+            if (save.Coop)
+            {
+                SaveMenuPatches.HostFromMainMenu(SavesGroup.KeyOf(save));
+                var gameplay = SceneSingleton<GameplayUI>.i;
+                if (gameplay != null)
+                    gameplay.ResumeGame();
+                await network.StopAsync(setDisconnectReason: true);
+            }
+            else
+            {
+                await RestartFromSave(MissionManager.CurrentMission, SavesGroup.KeyOf(save), keepView: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning($"Could not load '{save.Name}' from the pause menu: {ex}");
+            feedback.Show($"Load failed: {SaveMenuPatches.ShortReason(ex.Message, "The save could not be loaded.")}", overlay: true);
+        }
+        finally
+        {
+            quickLoadInProgress = false;
+        }
+    }
+
+    // keepView: the camera view of this moment, otherwise the one in the save.
+    private async UniTask RestartFromSave(Mission source, MissionKey key, bool keepView)
     {
         if (!SavesGroup.Instance.TryGetFilePath(key, out var missionPath))
             throw new FileNotFoundException("The selected save is no longer on disk.");
+        var liveView = keepView ? CameraViewProgress.Capture(log) : null;
 
         // Keep the files readable until scene load has read the sidecar, even if retention is running.
         using var missionFile = File.Open(missionPath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -121,7 +188,8 @@ public sealed partial class Plugin
             await UniTask.Yield();
             if (network.Server.Active || network.Client.Active)
                 throw new InvalidOperationException("The current session could not be stopped.");
-            CameraRestorePatches.SetQuickLoadView(mission, liveView);
+            if (keepView)
+                CameraRestorePatches.SetQuickLoadView(mission, liveView);
             MissionManager.SetMission(mission, checkIfSame: false);
             var start = network.StartHostAsync(new HostOptions(SocketType.Offline, GameState.SinglePlayer, mission.MapKey));
             screen.SetProgressRange(0.3f, 1f);

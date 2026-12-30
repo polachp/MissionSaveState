@@ -9,13 +9,14 @@ using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 using NuclearOption.SavedMission;
 using NuclearOption.SavedMission.Outcomes;
+using UnityEngine;
 
 namespace MissionSaveState;
 
 internal sealed class SaveState
 {
-    internal const int SupportedVersion = 5;
-    internal const string FileName = "savestate.json";
+    internal const int SupportedVersion = SaveStore.FormatVersion;
+    internal const string FileName = SaveStore.SidecarFile;
     private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
     {
         ContractResolver = new DefaultContractResolver
@@ -27,6 +28,11 @@ internal sealed class SaveState
     };
 
     public int Version { get; set; }
+    // What made the save, for a later conversion. Missing in saves up to 0.10.0.
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string ModVersion { get; set; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string GameVersion { get; set; }
     public string MissionName { get; set; }
     public DateTime? SavedAtUtc { get; set; }
     public HashSet<string> DestroyedUnits { get; set; } = new HashSet<string>(StringComparer.Ordinal);
@@ -66,7 +72,14 @@ internal sealed class SaveState
 
     internal static SaveState Capture(Mission mission, string saveName, List<SavedUnit> sourceUnits, ManualLogSource log)
     {
-        var state = new SaveState { Version = SupportedVersion, MissionName = saveName, SavedAtUtc = DateTime.UtcNow };
+        var state = new SaveState
+        {
+            Version = SupportedVersion,
+            ModVersion = Plugin.SaveModVersion,
+            GameVersion = Application.version,
+            MissionName = saveName,
+            SavedAtUtc = DateTime.UtcNow
+        };
         var active = MissionManager.Runner.ActiveObjectives;
         foreach (var objective in mission.RuntimeObjectives.AllObjectives)
         {
@@ -190,20 +203,9 @@ internal sealed class SaveState
         if (!File.Exists(path))
             return null;
 
-        // Check the header first so future versions can change the payload layout.
-        var json = JObject.Parse(File.ReadAllText(path));
-        var versionField = json["version"];
-        long? version = versionField?.Type == JTokenType.Integer ? (long?)versionField : null;
-        if (version == null || version < 1 || version > SupportedVersion)
-        {
-            log.LogWarning($"Ignoring sidecar for '{mission.Name}': unsupported version {versionField?.ToString() ?? "<missing>"}.");
-            return null;
-        }
-        if (!string.Equals((string)json["missionName"], sidecarName, StringComparison.Ordinal))
-        {
-            log.LogWarning($"Ignoring sidecar for '{mission.Name}': missionName does not match.");
-            return null;
-        }
+        // Throws when the file cannot be used. The caller logs it.
+        var json = SaveStore.ReadSidecar(path, sidecarName);
+        int version = (int)json["version"];
         // Keep malformed optional sections away from the stage-2 contract.
         var campaign = json["campaign"];
         var continuity = json["continuity"];
@@ -222,9 +224,7 @@ internal sealed class SaveState
         json.Remove("world");
         json.Remove("traits");
         var state = json.ToObject<SaveState>(JsonSerializer.Create(Settings));
-        if (!(json["objectives"] is JObject) || !(json["destroyedUnits"] is JArray)
-            || !(json["destroyedBuildings"] is JArray) || !(json["spawnedStatics"] is JArray)
-            || state.Objectives == null || state.DestroyedUnits == null || state.DestroyedBuildings == null
+        if (state.Objectives == null || state.DestroyedUnits == null || state.DestroyedBuildings == null
             || state.SpawnedStatics == null
             || !state.Objectives.TryGetValue(MissionObjectivesFactory.MissionStartName, out var start)
             || start == null || !Enum.IsDefined(typeof(ObjectiveStatus), start.Status))

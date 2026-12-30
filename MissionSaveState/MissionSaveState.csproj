@@ -5,7 +5,7 @@
         <TargetFramework>netstandard2.1</TargetFramework>
         <AssemblyName>MissionSaveState</AssemblyName>
         <Product>MissionSaveState</Product>
-        <Version>0.10.0</Version>
+        <Version>0.11.0</Version>
         <LangVersion>latest</LangVersion>
         <RootNamespace>MissionSaveState</RootNamespace>
         <BepInExPluginGuid>com.personal.missionsavestate</BepInExPluginGuid>
@@ -25,13 +25,16 @@
     <!-- Private=false: game assemblies are never copied next to this plugin. -->
     <ItemGroup>
       <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+      <Reference Include="com.rlabrecque.steamworks.net"><HintPath>$(GameDir)\NuclearOption_Data\Managed\com.rlabrecque.steamworks.net.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="Mirage"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Mirage.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="Newtonsoft.Json"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+      <Reference Include="Rewired_Core"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Rewired_Core.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UniTask"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UniTask.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.AudioModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+      <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
       <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(GameDir)\NuclearOption_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
