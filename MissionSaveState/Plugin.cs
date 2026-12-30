@@ -87,7 +87,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         new Harmony(MyPluginInfo.PLUGIN_GUID).PatchAll();
         Application.wantsToQuit += BeforeApplicationQuit;
         Application.quitting += Shutdown;
-        log.LogInfo($"Mission Save State {MyPluginInfo.PLUGIN_VERSION} beta loaded.");
+        log.LogInfo($"NO_BetterMissionSaveState {MyPluginInfo.PLUGIN_VERSION} beta loaded.");
         log.LogInfo("Running from a persistent host object.");
     }
 
@@ -133,7 +133,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         if (!applicationQuitting && !managerLossLogged)
         {
             managerLossLogged = true;
-            log?.LogInfo("BepInEx manager object was destroyed; Mission Save State keeps running.");
+            log?.LogInfo("BepInEx manager object was destroyed; NO_BetterMissionSaveState keeps running.");
         }
     }
 
@@ -166,7 +166,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         if (!applicationQuitting && !hostLossLogged)
         {
             hostLossLogged = true;
-            log.LogWarning("The persistent Mission Save State host was destroyed. It will be recreated on the main menu.");
+            log.LogWarning("The persistent NO_BetterMissionSaveState host was destroyed. It will be recreated on the main menu.");
         }
     }
 

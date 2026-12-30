@@ -1,12 +1,12 @@
-# Mission Save State
+# NO_BetterMissionSaveState
 
 **Save a Nuclear Option mission and pick it up later, right where you left off.**
 
-**[⬇ Download the latest release](https://github.com/deworadityapanji-ai/MissionSaveState/releases/latest)** · Beta · BepInEx 5 mod
+**[⬇ Download the latest release](https://github.com/polachp/NO_BetterMissionSaveState/releases/latest)** · Beta · BepInEx 5 mod
 
 Long mission and need to stop? Press a key, quit, and come back tomorrow with the battle exactly as it was: your plane's damage (yes, even that missing wing), the airbases you captured, the objectives you finished, the convoys still on the road and the jets parked on the carrier.
 
-> **Experimental beta, made for single-player.** Keep a copy of saves you care about. If something goes wrong, please [open an issue](https://github.com/deworadityapanji-ai/MissionSaveState/issues). Co-op may come later.
+> **Experimental beta, made for single-player.** Keep a copy of saves you care about. If something goes wrong, please [open an issue](https://github.com/polachp/NO_BetterMissionSaveState/issues). Co-op may come later.
 
 ## How it works
 
@@ -31,13 +31,13 @@ Only the host can save. Such a save is marked **Co-op**, and **Load** and **Cont
 
 ## Install
 
-Mission Save State 0.12.0 supports Nuclear Option 0.35 (Unity 6).
+NO_BetterMissionSaveState 0.12.1 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
 3. Start the game. **Continue** and **Load Save** now appear on the main menu.
 
-To update, extract the new ZIP over the old one. Your saves are kept.
+To update, extract the new ZIP over the old one. Coming from 0.12.0 or older, also delete the old folder `BepInEx/plugins/MissionSaveState`. Your saves and settings are kept.
 
 ## Settings
 
@@ -84,7 +84,7 @@ Mod version 0.10.0 and older can load the new saves too, but they do not know na
 
 ## Report a bug
 
-[Open an issue](https://github.com/deworadityapanji-ai/MissionSaveState/issues) and tell us what you did and what happened. Please attach these two files:
+[Open an issue](https://github.com/polachp/NO_BetterMissionSaveState/issues) and tell us what you did and what happened. Please attach these two files:
 
 - `BepInEx/LogOutput.log` in your Nuclear Option folder
 - `%USERPROFILE%\AppData\LocalLow\Shockfront\NuclearOption\Player.log`
@@ -100,4 +100,6 @@ A big thank you to **[RAGessler](https://github.com/RAGessler)**, who has report
 
 ---
 
-Modders and testers: see the [technical notes](https://github.com/deworadityapanji-ai/MissionSaveState/blob/main/docs/TECHNICAL.md) for how saving works, what isn't restored yet, and how to build. Licensed under [MIT](https://github.com/deworadityapanji-ai/MissionSaveState/blob/main/LICENSE).
+A fork of [Mission Save State](https://github.com/deworadityapanji-ai/MissionSaveState) by deworadityapanji-ai.
+
+Modders and testers: see the [technical notes](https://github.com/polachp/NO_BetterMissionSaveState/blob/main/docs/TECHNICAL.md) for how saving works, what isn't restored yet, and how to build. Licensed under [MIT](https://github.com/polachp/NO_BetterMissionSaveState/blob/main/LICENSE).

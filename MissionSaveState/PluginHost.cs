@@ -18,7 +18,7 @@ internal sealed class PluginHost : MonoBehaviour
         }
         catch (Exception ex)
         {
-            RestorePatches.Log?.LogWarning($"Mission Save State host update failed: {ex}");
+            RestorePatches.Log?.LogWarning($"NO_BetterMissionSaveState host update failed: {ex}");
         }
     }
 
@@ -30,7 +30,7 @@ internal sealed class PluginHost : MonoBehaviour
         }
         catch (Exception ex)
         {
-            RestorePatches.Log?.LogWarning($"Mission Save State host overlay failed: {ex}");
+            RestorePatches.Log?.LogWarning($"NO_BetterMissionSaveState host overlay failed: {ex}");
         }
     }
 

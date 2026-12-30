@@ -9,14 +9,14 @@ if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') {
 
 & (Join-Path $PSScriptRoot 'build.ps1') -Configuration Release
 
-$dll = Join-Path $root 'MissionSaveState\bin\Release\netstandard2.1\MissionSaveState.dll'
+$dll = Join-Path $root 'MissionSaveState\bin\Release\netstandard2.1\NO_BetterMissionSaveState.dll'
 $readme = Join-Path $root 'README.md'
 $dist = Join-Path $root 'dist'
 $null = [System.IO.Directory]::CreateDirectory($dist)
 if ((Get-Item -LiteralPath $dist).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
     throw 'The dist folder must be inside the project.'
 }
-$target = Join-Path $dist "MissionSaveState-$version.zip"
+$target = Join-Path $dist "NO_BetterMissionSaveState-$version.zip"
 $temporary = Join-Path $dist ("package-{0}.tmp" -f [Guid]::NewGuid().ToString('N'))
 
 Add-Type -AssemblyName System.IO.Compression
@@ -25,7 +25,7 @@ try {
     $zip = [System.IO.Compression.ZipFile]::Open($temporary, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
         $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $zip, $dll, 'BepInEx/plugins/MissionSaveState/MissionSaveState.dll')
+            $zip, $dll, 'BepInEx/plugins/NO_BetterMissionSaveState/NO_BetterMissionSaveState.dll')
         $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $readme, 'README.md')
     }
     finally {

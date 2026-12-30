@@ -1,4 +1,4 @@
-// 0.35 port: loading a Mission Save State save. Launch this, copy loadsave.savestate.json into the mission folder as
+// 0.35 port: loading a NO_BetterMissionSaveState save. Launch this, copy loadsave.savestate.json into the mission folder as
 // savestate.json, then `call restart`: the game's own restart reloads the save with its sidecar (missionName set to the
 // framework's folder name "_agentic loadsave"). Judge from LogOutput: "Found sidecar v5" and "Restored sidecar v5 ...".
 {
