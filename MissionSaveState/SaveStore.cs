@@ -18,6 +18,8 @@ internal sealed class SaveInfo
 
     [JsonIgnore] public string Folder;
     [JsonIgnore] public bool Described; // save.json was there and readable
+    [JsonIgnore] public bool Dated; // SavedAtUtc comes from the save, not from the time of its file
+    [JsonIgnore] public long Bytes;
     // From savestate.json, so a rename keeps them. Null in saves of older versions.
     [JsonIgnore] public string ModVersion;
     [JsonIgnore] public string GameVersion;
@@ -32,6 +34,10 @@ internal sealed class SaveInfo
     internal string Key => Path.GetFileName(Folder);
     // Only a save that says so is a Quick save. Everything unclear counts as Named and is never deleted automatically.
     internal bool IsQuick => Described && Kind == Quick;
+
+    // Reads both big files, once.
+    private bool? loads;
+    internal bool Loads => loads ??= SaveStore.CanLoad(Folder);
 }
 
 // Names, kinds and files of the saves. No Unity here: tests/SaveStoreCheck runs it without the game.
@@ -96,7 +102,16 @@ internal static class SaveStore
         if (string.IsNullOrWhiteSpace(info.Mission))
             info.Mission = Title(Path.GetFileNameWithoutExtension(json));
         ReadHeader(info);
+        info.Dated = info.SavedAtUtc != null;
         info.SavedAtUtc ??= File.GetLastWriteTimeUtc(json);
+        try
+        {
+            info.Bytes = new DirectoryInfo(folder).EnumerateFiles().Sum(file => file.Length);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            // A save without a size is still a save.
+        }
         return info;
     }
 
@@ -158,6 +173,14 @@ internal static class SaveStore
     internal static bool SameMission(string first, string second) =>
         string.Equals(FileSafe(Title(first)), FileSafe(Title(second)), StringComparison.OrdinalIgnoreCase);
 
+    // The same comparison as SameMission. Keeps the order inside each mission.
+    private static IEnumerable<IGrouping<string, SaveInfo>> ByMission(IEnumerable<SaveInfo> saves) =>
+        saves.GroupBy(save => FileSafe(Title(save.Mission)), StringComparer.OrdinalIgnoreCase);
+
+    // saves: newest first.
+    internal static HashSet<SaveInfo> NewestOfEach(IEnumerable<SaveInfo> saves) =>
+        new HashSet<SaveInfo>(ByMission(saves).Select(group => group.First()));
+
     // Older saves know the title only from the folder name, which went through the game's file name rules.
     private static string FileSafe(string title) =>
         string.Concat(title.Split(Path.GetInvalidFileNameChars().Concat(new[] { '/', '\\' }).ToArray())).Trim('.', ' ');
@@ -191,6 +214,8 @@ internal static class SaveStore
             AddDetails(current);
             current.Name = name;
             current.Kind = SaveInfo.Named;
+            if (!current.Dated)
+                current.SavedAtUtc = null; // the time of a file must not become the date of the save
             string path = Path.Combine(save.Folder, InfoFile);
             string temporary = path + ".tmp";
             File.WriteAllText(temporary, Serialize(current));
@@ -225,6 +250,31 @@ internal static class SaveStore
             Remove(root, save.Folder);
     }
 
+    // What may go of the wanted saves, for the clean-up and for the limit of Quick saves. saves: all of them, newest first.
+    // Each mission keeps its newest save that can be loaded and has a believable date, and everything above it.
+    // keep: folder names that stay in any case.
+    private static List<SaveInfo> Deletable(List<SaveInfo> saves, Func<SaveInfo, bool> wanted, ICollection<string> keep, DateTime nowUtc) =>
+        ByMission(saves).Where(group => group.Any(wanted)).SelectMany(group => group
+            .SkipWhile(save => !save.Dated || save.SavedAtUtc > nowUtc || !save.Loads).Skip(1)
+            .Where(save => wanted(save) && save.Dated && !keep.Contains(save.Key, StringComparer.OrdinalIgnoreCase))).ToList();
+
+    // What the clean-up deletes. loaded: folder name of the save the mission runs from, or null.
+    internal static List<SaveInfo> Old(List<SaveInfo> saves, int days, bool named, string loaded, DateTime nowUtc) =>
+        Deletable(saves, save => (named || save.IsQuick) && save.SavedAtUtc < nowUtc.AddDays(-days), new[] { loaded }, nowUtc);
+
+    // marked: folder names the player saw marked. Of those only what is still old on the disk now goes.
+    internal static (int Deleted, long Bytes, int Failed) CleanUp(string root, ICollection<string> marked, int days, bool named,
+        string loaded, Action<string> info, Action<string> warn)
+    {
+        lock (Gate)
+        {
+            var old = Old(List(root, warn), days, named, loaded, DateTime.UtcNow)
+                .Where(save => marked.Contains(save.Key, StringComparer.OrdinalIgnoreCase)).ToList();
+            var deleted = RemoveAll(root, old, "old save", $"clean-up, {days} days", info, warn);
+            return (deleted.Count, deleted.Sum(save => save.Bytes), old.Count - deleted.Count);
+        }
+    }
+
     // Deletes the oldest Quick saves over the limit. keep: folder names that stay in any case.
     internal static void Prune(string root, int limit, ICollection<string> keep, Action<string> info, Action<string> warn)
     {
@@ -233,22 +283,31 @@ internal static class SaveStore
         lock (Gate)
         {
             // Those to keep come first, so a clock set back cannot make the save just written the oldest one.
-            var expired = List(root, warn).Where(save => save.IsQuick)
-                .OrderByDescending(save => keep.Contains(save.Key, StringComparer.OrdinalIgnoreCase)).Skip(limit)
-                .Where(save => !keep.Contains(save.Key, StringComparer.OrdinalIgnoreCase));
-            foreach (var save in expired)
+            var saves = List(root, warn);
+            var expired = new HashSet<SaveInfo>(saves.Where(save => save.IsQuick)
+                .OrderByDescending(save => keep.Contains(save.Key, StringComparer.OrdinalIgnoreCase)).Skip(limit));
+            RemoveAll(root, Deletable(saves, expired.Contains, keep, DateTime.UtcNow), "old quick save", $"MaxSaves = {limit}", info, warn);
+        }
+    }
+
+    // One that cannot be deleted does not stop the others. Returns those that are gone.
+    private static List<SaveInfo> RemoveAll(string root, List<SaveInfo> saves, string what, string why, Action<string> info, Action<string> warn)
+    {
+        var deleted = new List<SaveInfo>();
+        foreach (var save in saves)
+        {
+            try
             {
-                try
-                {
-                    Remove(root, save.Folder);
-                    info($"Deleted old quick save '{save.Name}' (MaxSaves = {limit})");
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    warn($"Could not delete old quick save '{save.Name}': {ex.Message}");
-                }
+                Remove(root, save.Folder);
+                deleted.Add(save);
+                info($"Deleted {what} '{save.Name}' ({why})");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                warn($"Could not delete {what} '{save.Name}': {ex.Message}");
             }
         }
+        return deleted;
     }
 
     private static void Remove(string root, string folder)
@@ -347,6 +406,22 @@ internal static class SaveStore
         }
     }
 
+    // Stricter than LoadProblem: also reads the mission file, which otherwise only the game does.
+    internal static bool CanLoad(string folder)
+    {
+        try
+        {
+            if (LoadProblem(folder) != null)
+                return false;
+            JObject.Parse(File.ReadAllText(FindMissionJson(folder, Path.GetFileName(folder))));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is ArgumentException)
+        {
+            return false;
+        }
+    }
+
     internal static void RejectReparsePoint(string path)
     {
         if (IsLink(path))
@@ -371,6 +446,12 @@ internal static class SaveStore
     internal static string When(DateTime local, DateTime now) => local.ToString(
         local.Date == now.Date ? "'Today' HH:mm" : local.Year == now.Year ? "d MMM HH:mm" : "d MMM yyyy HH:mm",
         CultureInfo.InvariantCulture);
+
+    internal static string Size(long bytes) => (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+
+    internal static string Count(int saves) => saves == 1 ? "1 save" : saves.ToString(CultureInfo.InvariantCulture) + " saves";
+
+    internal static string Total(ICollection<SaveInfo> saves) => $"{Count(saves.Count)}, {Size(saves.Sum(save => save.Bytes))}";
 
     internal static string Played(float? seconds) => seconds is { } value && value >= 0 && value < 1e7f
         ? $"{(int)value / 3600}:{(int)value / 60 % 60:00}:{(int)value % 60:00}" : "-";

@@ -56,6 +56,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             "Saves the running mission at once, without a window. The save is a quick save with an automatic name."));
         maxSaves = Config.Bind("General", "MaxSaves", 10, InF1("Saving", "Quick saves to keep",
             "The newest quick saves that stay. Older quick saves are deleted after the next quick save. "
+            + "The newest save of every mission stays, even over this number. "
             + "Saves you named or renamed and saves from older versions are never deleted. 0 keeps all.",
             new AcceptableValueRange<int>(0, 999)));
         saveOnExit = Config.Bind("General", "SaveOnExit", false, InF1("Saving", "Quick save when leaving",

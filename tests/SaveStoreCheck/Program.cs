@@ -64,10 +64,10 @@ try {
     Check(Keys().Contains("quick3") && Keys().Contains("quick5") && !Keys().Contains("quick4"), "a renamed quick save stays");
     Make("quick past", Info("q", SaveInfo.Quick, -99)); // the clock was set back
     Prune(1, "quick past");
-    Check(Keys().Contains("quick past") && !Keys().Contains("quick5"), "the save just written stays");
+    Check(Keys().Contains("quick past") && Keys().Contains("quick5"), "the save just written stays, and the newest by its date");
     Make("quick6", Info("q", SaveInfo.Quick, 30));
     Prune(1, "quick6", "quick past");
-    Check(Keys().Contains("quick past"), "the save the mission runs from stays");
+    Check(Keys().Contains("quick past") && !Keys().Contains("quick5"), "the save the mission runs from stays");
     Prune(1, "quick6");
     Check(!Keys().Contains("quick past"), "and goes later");
 
@@ -137,6 +137,94 @@ try {
     Check(SaveStore.When(now, now) == "Today 19:00" && SaveStore.When(now.AddDays(-2), now) == "28 Dec 19:00" && SaveStore.When(now.AddYears(-1), now) == "30 Dec 2025 19:00", "dates");
     Check(SaveStore.Played(5050) == "1:24:10" && SaveStore.Played(null) == "-", "played time");
     Check(SaveStore.Ago(45) == "45 s ago" && SaveStore.Ago(750) == "12 min ago" && SaveStore.Ago(3900) == "1 h 5 min ago", "ago");
+
+    // The newest save of every mission, in the limit and in the clean-up.
+    void Empty() { foreach (SaveInfo save in SaveStore.List(root)) SaveStore.Delete(root, save); }
+    DateTime today = DateTime.UtcNow;
+    SaveInfo Aged(string key, string kind, double days, string mission) {
+        SaveInfo info = Info(key, kind, 0, mission);
+        info.SavedAtUtc = today.AddDays(-days);
+        return Make(key, info);
+    }
+    string[] Old(int days, bool named = false, string loaded = null) =>
+        SaveStore.Old(SaveStore.List(root), days, named, loaded, today).Select(s => s.Key).Order().ToArray();
+    (int Deleted, long Bytes, int Failed) CleanUp(string[] marked, int days, bool named = false, string loaded = null) =>
+        SaveStore.CleanUp(root, marked, days, named, loaded, _ => { }, warnings.Add);
+    void Damage(string key, string file) => File.WriteAllText(Path.Combine(Folder(key), file), "{ \"version\": 5, ");
+
+    Empty();
+    Aged("other old", SaveInfo.Quick, 90, "Breakout");
+    Aged("other older", SaveInfo.Quick, 91, "breakout - save 2026-01-01 1200");
+    for (int i = 0; i < 4; i++) Aged("long game " + i, SaveInfo.Quick, i, "Escalation");
+    Prune(2, "long game 0");
+    Check(Keys().SequenceEqual(["long game 0", "long game 1", "other old"]), "MaxSaves: the newest of another mission stays over the limit");
+    Aged("other named", SaveInfo.Named, 1, "Breakout");
+    Prune(2, "long game 0");
+    Check(!Keys().Contains("other old"), "MaxSaves: a newer named save of the mission is enough");
+    Aged("future", SaveInfo.Quick, -50, "Cold Front");
+    Aged("real", SaveInfo.Quick, 5, "Cold Front");
+    Aged("real old", SaveInfo.Quick, 6, "Cold Front");
+    Prune(1, "long game 0");
+    Check(Keys().Contains("future") && Keys().Contains("real") && !Keys().Contains("real old"), "MaxSaves: a date in the future does not replace the newest");
+
+    Empty();
+    Aged("A new", SaveInfo.Quick, 1, "A");
+    Aged("A 8", SaveInfo.Quick, 8, "A");
+    Aged("A 31", SaveInfo.Quick, 31, "a - save 2026-01-01 1200");
+    Aged("A named 40", SaveInfo.Named, 40, "A");
+    Aged("A unclear 40", "something new", 40, "A");
+    Aged("A 100", SaveInfo.Quick, 100, "A");
+    Aged("B 200", SaveInfo.Quick, 200, "B");
+    Aged("C 300", SaveInfo.Named, 300, "C");
+    Aged("C 301", SaveInfo.Quick, 301, "C");
+    Check(Old(30).SequenceEqual(["A 100", "A 31", "C 301"]), "clean-up: old quick saves");
+    Check(Old(7).SequenceEqual(["A 100", "A 31", "A 8", "C 301"]) && Old(90).SequenceEqual(["A 100", "C 301"]), "clean-up: the age limit");
+    Check(Old(30, named: true).SequenceEqual(["A 100", "A 31", "A named 40", "A unclear 40", "C 301"]), "clean-up: named and unclear saves only when wanted");
+    Check(Old(30, loaded: "a 31").SequenceEqual(["A 100", "C 301"]), "clean-up: the save the mission runs from stays");
+    Check(SaveStore.NewestOfEach(SaveStore.List(root)).Select(s => s.Key).Order().SequenceEqual(["A new", "B 200", "C 300"]), "the newest of every mission");
+
+    // Dates that say nothing.
+    Aged("A future", SaveInfo.Quick, -400, "A");
+    SaveInfo undated = Make("A undated", new SaveInfo { Name = "x", Kind = SaveInfo.Quick, Mission = "A" });
+    foreach (string file in Directory.GetFiles(undated.Folder)) {
+        if (file.EndsWith("savestate.json")) File.WriteAllText(file, File.ReadAllText(file).Replace("\"savedAtUtc\":\"2020-01-01T00:00:00Z\",", ""));
+        File.SetLastWriteTimeUtc(file, today.AddDays(-500));
+    }
+    Check(SaveStore.Read(undated.Folder).SavedAtUtc < today.AddDays(-499) && !Old(7, named: true).Intersect(["A future", "A undated"]).Any(), "clean-up: a missing date or one in the future is not old");
+    SaveStore.Rename(undated, "renamed");
+    Check(!SaveStore.Read(undated.Folder).Dated, "a rename does not make up a date");
+    SaveStore.Delete(root, undated);
+    SaveStore.Delete(root, SaveStore.Read(Folder("A new")));
+    Check(!Old(7).Contains("A 8") && Old(7).Contains("A 31"), "clean-up: the newest with a real date stays below one in the future");
+
+    // The newest one that can be loaded.
+    Damage("A 8", "savestate.json");
+    Check(Old(7).SequenceEqual(["A 100", "C 301"]), "clean-up: below a damaged save the next one stays too");
+    Damage("A 31", "A 31.json");
+    Damage("A named 40", "savestate.json");
+    Damage("A unclear 40", "A unclear 40.json");
+    Check(Old(7, named: true).SequenceEqual(["C 301"]), "clean-up: also with a damaged mission file");
+
+    // Deleting: only what was marked and is still old.
+    Empty();
+    Aged("A new", SaveInfo.Quick, 1, "A");
+    foreach (int days in new[] { 40, 41, 42, 43 }) Aged("A " + days, SaveInfo.Quick, days, "A");
+    long size = SaveStore.Read(Folder("A 41")).Bytes;
+    Check(size == Directory.GetFiles(Folder("A 41")).Sum(f => new FileInfo(f).Length) && size > 0, "the size of a save");
+    SaveStore.Rename(SaveStore.Read(Folder("A 43")), "mine now");
+    Check(CleanUp(["A 41", "A 43", "A new"], 30) == (1, size, 0), "clean-up: number and size");
+    Check(Keys().SequenceEqual(["A new", "A 40", "A 42", "A 43"]), "clean-up: nothing that was not marked, is new or got a name");
+    SaveStore.Delete(root, SaveStore.Read(Folder("A new")));
+    Check(CleanUp(["A 40"], 30).Deleted == 0 && Keys().Contains("A 40"), "clean-up: decides again from the disk");
+    if (OperatingSystem.IsWindows()) {
+        Aged("A 44", SaveInfo.Quick, 44, "A");
+        (int Deleted, long Bytes, int Failed) result;
+        using (File.OpenRead(Path.Combine(Folder("A 42"), "A 42.json")))
+            result = CleanUp(Old(30), 30);
+        Check(result.Deleted == 1 && result.Failed == 1 && Keys().SequenceEqual(["A 40", "A 42", "A 43"]), "clean-up: one in use does not stop the others");
+    }
+    Check(!Directory.GetDirectories(root, ".pending-*").Any(), "clean-up: nothing unfinished is left");
+    Check(SaveStore.Size(734003) == "0.7 MB" && SaveStore.Count(1) == "1 save" && SaveStore.Count(0) == "0 saves", "size and number");
 } finally {
     Directory.Delete(root, recursive: true);
 }
