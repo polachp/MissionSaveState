@@ -13,7 +13,7 @@ Long mission and need to stop? Press a key, quit, and come back tomorrow with th
 1. **Save:** press **F10** during a mission for a quick save, or open the pause menu and choose **Save** to save under a name of your choice. You'll see "Mission saved" and hear a chime.
 2. **Quick Load:** press **F9** or choose **Quick Load** in the pause menu to load the newest save of the mission you're playing, whatever its name is. Handy for practising a manoeuvre.
 3. **Continue:** on the main menu, **Continue** jumps straight into your newest save.
-4. **Load Save** on the main menu and **Load** in the pause menu open the list of saves. Double-click a save to load it, or select it to load, rename or delete it. In the pause menu the list starts with the saves of the mission you're playing; **All missions** shows the rest.
+4. **Load Save** on the main menu and **Load** in the pause menu open the list of saves. Double-click a save to load it, or select it to load, rename or delete it. In the pause menu the list starts with the saves of the mission you're playing; **All missions** shows the rest. The list shows the size of each save, and **Clean up** deletes old ones (see [Your saves](#your-saves)).
 
 The buttons this mod adds to the menus are blue. A double-click also starts a save under **Missions > Saves**.
 
@@ -21,7 +21,7 @@ If you leave or restart a mission and have not saved in the last 30 seconds, the
 
 ### Quick saves and named saves
 
-A quick save (F10 or the setting *Quick save when leaving*) gets its name automatically. The mod keeps the 10 newest quick saves and deletes older ones. A save you named or renamed is never deleted automatically, and neither is one made with **Save and exit** or a save from an older version of the mod.
+A quick save (F10 or the setting *Quick save when leaving*) gets its name automatically. The mod keeps the 10 newest quick saves and deletes older ones. The newest save of every mission stays, even over that number. A save you named or renamed is never deleted automatically, and neither is one made with **Save and exit** or a save from an older version of the mod.
 
 A save made with another version of the game is marked in the list and can still be loaded. A save that is damaged or made by a newer version of the mod with another save format is not loaded, and the game says why.
 
@@ -31,7 +31,7 @@ Only the host can save. Such a save is marked **Co-op**, and **Load** and **Cont
 
 ## Install
 
-NO_BetterMissionSaveState 0.12.1 supports Nuclear Option 0.35 (Unity 6).
+NO_BetterMissionSaveState 0.13.0 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
@@ -46,7 +46,7 @@ Change these with the F1 menu (if you have [ConfigurationManager](https://github
 | Setting | Default | What it does |
 |---|---|---|
 | Quick save key | F10 | Makes a quick save at once. |
-| Quick saves to keep | 10 | Keeps the newest quick saves and deletes older ones after the next quick save. Named saves are never deleted. Set 0 to keep all. |
+| Quick saves to keep | 10 | Keeps the newest quick saves and deletes older ones after the next quick save. The newest save of every mission stays, even over this number. Named saves are never deleted. Set 0 to keep all. |
 | Quick save when leaving | Off | Makes a quick save when you leave or restart a mission or close the game, unless the mission is already won or lost. The question about leaving then does not appear. |
 | Sound after saving | On | Plays a chime when a save finishes. |
 | Quick load key | F9 | Loads the newest save of the current mission. |
@@ -79,6 +79,8 @@ Your saves are always available under **Missions > Saves**.
 ## Your saves
 
 Saves are stored in `%USERPROFILE%\AppData\LocalLow\Shockfront\NuclearOption\MissionSaves\`, one folder per save. The folder has the mission's title and the time of the save. The name you gave is in the `save.json` inside. To back up a save, close the game and copy its folder.
+
+The window with saves shows the size of each save, of all saves of its mission and of all saves together. **Clean up** marks saves older than 7, 30 or 90 days red in the list, for all missions. Nothing is deleted until you press the red button with their number and size, and that cannot be undone. Saves you named are left out unless you turn on **Also saves I named**; that also covers saves made with **Save and exit** and saves from older versions of the mod. The newest save of every mission always stays, and so does the save the running mission was loaded from.
 
 Mod version 0.10.0 and older can load the new saves too, but they do not know named saves: their `MaxSaves` counts and deletes all of them. Set it to 0 before you go back to an older version.
 

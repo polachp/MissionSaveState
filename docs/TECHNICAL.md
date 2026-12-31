@@ -1,6 +1,6 @@
 # NO_BetterMissionSaveState: technical notes
 
-NO_BetterMissionSaveState 0.12.1 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+NO_BetterMissionSaveState 0.13.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
@@ -16,7 +16,11 @@ Saves live in `%USERPROFILE%/AppData/LocalLow/Shockfront/NuclearOption/MissionSa
 
 A save without a readable `save.json`, or with a kind the plugin does not know, counts as named. Its title and time come from the folder name and the sidecar.
 
-`MaxSaves` counts and deletes only saves with `kind` = `quick`. It runs in the worker right after a quick save is written. The save just written and the save the running mission was loaded from always stay. A folder is first renamed to `.pending-<id>` and then deleted, so a save with a file in use stays whole.
+`MaxSaves` counts and deletes only saves with `kind` = `quick`. It runs in the worker right after a quick save is written. The save just written and the save the running mission was loaded from always stay, and so does the newest save of every mission, even over the limit. A folder is first renamed to `.pending-<id>` and then deleted, so a save with a file in use stays whole.
+
+`SaveStore.Deletable` holds the rule about the newest save for both `MaxSaves` and **Clean up** in the window. For each mission (compared as in Quick Load) it goes from the newest save down to the first one that can be loaded and has a date that is not in the future. That save and everything above it stay, so a damaged newest save does not cost the player the last good one. If no save of a mission qualifies, all of them stay. "Can be loaded" means `LoadProblem` finds nothing and the mission JSON parses. These files are read only for missions with a save to delete. A save without a date in `save.json` or the sidecar is listed by the time of its file but never deleted by either.
+
+**Clean up** also needs the save to be older than the chosen number of days, and to be quick unless named saves are included. `SaveStore.CleanUp` gets the folder names marked in the window, lists the saves again under the same lock as every other delete, and deletes only those that are marked and still qualify. A save that cannot be deleted is logged and counted in the window, and the others go on.
 
 Overwriting writes the new save to a folder of its own. The old folder is deleted only after all new files are flushed to disk and the folder has its final name. If anything fails before that, the old save is untouched.
 
@@ -78,6 +82,8 @@ A double-click on a row in load mode calls the same `Load` as the button. In sav
 
 The red Back button copies the text, size and tint of the game's `MenuExit_Button` and does what Esc does: with a question open it goes back to the save, otherwise it closes the window. `SaveMenuPatches.Clone` gives all buttons the mod adds to the game's menus one blue tint. The game uses grey, green, yellow and red there.
 
+**Clean up** is one more question of the window (`Ask.CleanUp`): Back and Esc return to the list. While it is open the list shows all missions, the rows only take the focus, and the filters are hidden. The size of a save is the sum of the files in its folder, read together with the list.
+
 In a mission the window starts with **This mission**. Saves of other missions load from the pause menu too: the restart path stops the session, goes through the main menu scene, and starts the map of the save, as Continue does.
 
 A co-op save opens the multiplayer menu, shows `CreateLobbyModal`, and passes the save to its `OnMissionConfirmed`. The lobby gets the mission's own title, not the name of the save. The same happens to a mission without the single-player tag loaded from the main menu.
@@ -132,7 +138,8 @@ Run it after each game update and whenever a new outcome type appears in `Nuclea
 - Choose **Load Save** and check that the window opens. Choose **Continue** with two saves, including a vanilla Domination save as the newest. Check that it starts directly on the default map and logs `Continuing mission save '<name>'.` followed by the sidecar load lines below. With an unreadable newest save, check that the window opens with the reason. With a co-op newest save, check that the create-lobby screen opens with it selected.
 - Save in flight, on the map, and from **Save** while paused. Check the confirmation and sound, the two-second repeat guard, and that pause navigation and selection remain usable. The `Saved '<name>' to '<path>'.` line breaks out capture, serialization, and disk time. A client should lack the pause button and receive a host-only message on F10.
 - With `SaveOnExit` on, check Quit to Menu, Restart, hosted End Game, and normal application close. Look for one `Save before exit took` line per exit. Repeat after victory or defeat and check that no exit autosave is created. Check a write failure for `Save on exit failed:` and verify that the warning appears with the reason and that **Exit without saving** leaves.
-- With a backed-up save library, set `MaxSaves = 2` and make quick saves. Look for `Deleted old quick save '<name>' (MaxSaves = 2)`. Check that the new save, named saves, and saves of older versions remain.
+- With a backed-up save library, set `MaxSaves = 2` and make quick saves. Look for `Deleted old quick save '<name>' (MaxSaves = 2)`. Check that the new save, named saves, saves of older versions, and the newest save of every other mission remain.
+- With a backed-up save library, open **Clean up** in the main menu and in a mission, with a mouse, a keyboard and a controller. Check that the red rows match the number on the button, that **Newest, stays** and **In use, stays** are never red, that Back and Esc return to the list, and that Continue disappears or changes when its save is deleted.
 
 ## What the export captures
 

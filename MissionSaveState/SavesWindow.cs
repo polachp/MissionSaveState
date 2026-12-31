@@ -18,7 +18,7 @@ namespace MissionSaveState;
 // It is built from code on a canvas of its own. The menus below stay visible but cannot be used meanwhile.
 internal static class SavesWindow
 {
-    private enum Ask { Nothing, Rename, Delete, Overwrite, Load }
+    private enum Ask { Nothing, Rename, Delete, Overwrite, Load, CleanUp }
 
     // The colors of the game's pause menu buttons: a grey sprite with a tint.
     private static readonly Color Plain = Color.white;
@@ -39,6 +39,8 @@ internal static class SavesWindow
     private static RectTransform list;
     private static RectTransform rows;
     private static TMP_Text status;
+    private static TMP_Text total;
+    private static readonly List<GameObject> notInCleanUp = new List<GameObject>(); // the filters and the Clean up button
     private static TMP_InputField nameField;
     private static readonly List<(SaveInfo Save, Button Button)> rowButtons = new List<(SaveInfo, Button)>();
     private static TMP_FontAsset font;
@@ -54,6 +56,7 @@ internal static class SavesWindow
     private static string selected; // folder name, the names can repeat
     private static Ask ask;
     private static Task details;
+    private static List<SaveInfo> marked = new List<SaveInfo>(); // what the clean-up deletes, red in the list
 
     // Input
     private static bool blocked;
@@ -99,14 +102,17 @@ internal static class SavesWindow
             }
             list = Box(panel, "List", Pad, top, ListWidth, Height - top - 80f, Dark);
             pane = Box(panel, "Details", PaneX, top, PaneWidth, Height - top - 80f, null);
-            const float backWidth = 220f, statusX = Pad + backWidth + 20f;
-            status = Label(panel, message ?? "", statusX, Height - 65f, Width - statusX - Pad, 50f, 17f, Green);
+            const float backWidth = 220f, statusX = Pad + backWidth + 20f, cleanUpX = Width - Pad - 148f;
+            status = Label(panel, message ?? "", statusX, Height - 65f, cleanUpX - 20f - statusX, 50f, 17f, Green);
             status.textWrappingMode = TextWrappingModes.Normal;
             if (message != null)
                 status.color = Yellow;
+            float totalEnd = Width - Pad - (inMission ? 332f : 0f);
+            total = Label(panel, "", totalEnd - 300f, 22f, 300f, 36f, 17f, Grey, TextAlignmentOptions.MidlineRight);
             Filters();
             // Text, size and tint of the Back button in the game's own menus.
             PushButton(panel, "< BACK", Pad, Height - 65f, backWidth, 50f, Red, Back, 24f);
+            notInCleanUp.Add(PushButton(panel, "Clean up", cleanUpX, Height - 65f, 148f, 50f, Plain, () => Question(Ask.CleanUp)).gameObject);
             Reload();
             if (save)
             {
@@ -260,7 +266,9 @@ internal static class SavesWindow
         list = rows = pane = panel = null;
         nameField = focusField = null;
         focusButton = null;
-        status = null;
+        status = total = null;
+        notInCleanUp.Clear();
+        marked.Clear();
         later = null;
         details = null;
         rowButtons.Clear();
@@ -329,6 +337,7 @@ internal static class SavesWindow
     private static void Reload()
     {
         saves = SaveStore.List(SavesGroup.Root, SavesGroup.Warn);
+        total.text = (inMission ? "All: " : "") + SaveStore.Total(saves);
         BuildList();
         BuildPane();
         var old = saves.Where(save => !save.Described).ToList();
@@ -393,7 +402,7 @@ internal static class SavesWindow
 
     private static void Delete(SaveInfo save)
     {
-        if (inMission && string.Equals(Plugin.LoadedSave(MissionManager.CurrentMission), save.Key, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(LoadedKey, save.Key, StringComparison.OrdinalIgnoreCase))
         {
             Question(Ask.Nothing);
             Say("The mission runs from this save and Restart Mission needs it. Delete it in the main menu.", bad: true);
@@ -403,12 +412,29 @@ internal static class SavesWindow
         Plugin.Instance?.SavesChanged();
     }
 
-    private static void Change(Action action, string done)
+    // Restart Mission needs this save.
+    private static string LoadedKey => inMission ? Plugin.LoadedSave(MissionManager.CurrentMission) : null;
+
+    private static void CleanUp(int days, bool named)
+    {
+        Change(() =>
+        {
+            var (deleted, bytes, failed) = SaveStore.CleanUp(SavesGroup.Root, marked.Select(save => save.Key).ToList(), days, named,
+                LoadedKey, text => RestorePatches.Log?.LogInfo(text), SavesGroup.Warn);
+            Say($"Deleted {SaveStore.Count(deleted)}, {SaveStore.Size(bytes)} freed."
+                + (failed > 0 ? $" {SaveStore.Count(failed)} could not be deleted. See LogOutput.log." : ""), bad: failed > 0);
+        });
+        Plugin.Instance?.SavesChanged();
+    }
+
+    // Without done the action says itself how it went.
+    private static void Change(Action action, string done = null)
     {
         try
         {
             action();
-            Say(done);
+            if (done != null)
+                Say(done);
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
@@ -450,6 +476,8 @@ internal static class SavesWindow
         Label(all.transform, "All missions", 0f, 0f, 154f, 36f, 17f, Color.white, TextAlignmentOptions.Center);
         Paint(current, !allMissions);
         Paint(all, allMissions);
+        notInCleanUp.Add(current.gameObject);
+        notInCleanUp.Add(all.gameObject);
     }
 
     private static void BuildList()
@@ -460,12 +488,13 @@ internal static class SavesWindow
         Clear(list);
         rowButtons.Clear();
         rows = null;
-        var shown = saves.Where(save => allMissions || SaveStore.SameMission(save.Mission, mission)).ToList();
+        bool cleaning = ask == Ask.CleanUp, all = allMissions || cleaning;
+        var shown = saves.Where(save => all || SaveStore.SameMission(save.Mission, mission)).ToList();
         if (shown.All(save => save.Key != selected))
             selected = saving ? null : shown.FirstOrDefault()?.Key;
         if (shown.Count == 0)
         {
-            Label(list, allMissions ? "No saves yet." : "No saves of this mission yet.", 14f, 12f, 400f, 28f, 17f, Grey);
+            Label(list, all ? "No saves yet." : "No saves of this mission yet.", 14f, 12f, 400f, 28f, 17f, Grey);
             return;
         }
 
@@ -482,32 +511,41 @@ internal static class SavesWindow
         scroller.verticalScrollbar = Scrollbar(list, rowWidth, bar, height);
 
         var now = DateTime.Now;
+        var newest = cleaning ? SaveStore.NewestOfEach(saves) : null;
+        string loaded = LoadedKey;
         for (int i = 0; i < shown.Count; i++)
         {
             var save = shown[i];
             var row = RowButton(rows, 0f, i * RowHeight, rowWidth, RowHeight - 1f, () =>
             {
+                if (cleaning)
+                    return; // the rows only take the focus, to scroll
                 selected = save.Key;
                 foreach (var (other, button) in rowButtons)
                     Paint(button, other.Key == selected);
                 Question(Ask.Nothing, focus: false);
             });
-            if (!saving)
+            if (!saving && !cleaning)
                 DoubleClick.Add(row, () => save.Key, () => Guard(() => Load(save)));
-            Paint(row, save.Key == selected);
+            Paint(row, !cleaning && save.Key == selected);
+            if (marked.Contains(save))
+                row.colors = Colors(new Color(0.26f, 0.125f, 0.12f), new Color(0.38f, 0.18f, 0.17f), new Color(0.46f, 0.22f, 0.21f));
             rowButtons.Add((save, row));
             Label(row.transform, save.Name, 12f, 5f, rowWidth - 190f, 26f, 18f, Color.white);
             Label(row.transform, When(save, now), rowWidth - 172f, 5f, 160f, 26f, 15f, Color.white, TextAlignmentOptions.MidlineRight);
-            Label(row.transform, $"{(allMissions ? save.Mission + ", " : "")}{Aircraft(save)}, {SaveStore.Played(save.PlayedSeconds)}",
-                12f, 30f, rowWidth - 260f, 22f, 15f, Grey);
             var marks = new List<string>();
+            if (cleaning && newest.Contains(save))
+                marks.Add("Newest, stays");
+            else if (cleaning && string.Equals(loaded, save.Key, StringComparison.OrdinalIgnoreCase))
+                marks.Add("In use, stays");
             if (save.IsQuick)
                 marks.Add("Quick");
             if (save.Coop)
                 marks.Add("Co-op");
             if (OtherGame(save))
                 marks.Add("Game " + save.GameVersion);
-            Label(row.transform, string.Join(", ", marks), rowWidth - 242f, 30f, 230f, 22f, 15f, Yellow, TextAlignmentOptions.MidlineRight);
+            SecondLine(row.transform, all ? save.Mission + "," : "", $"{Aircraft(save)}, {SaveStore.Played(save.PlayedSeconds)}",
+                string.Join(", ", marks), SaveStore.Size(save.Bytes), rowWidth);
         }
         rows.anchoredPosition = new Vector2(0f, Mathf.Clamp(scroll, 0f, Mathf.Max(0f, rows.rect.height - height)));
         var again = rowButtons.FirstOrDefault(row => row.Save.Key == focused).Button;
@@ -515,13 +553,53 @@ internal static class SavesWindow
             EventSystem.current?.SetSelectedGameObject(again.gameObject);
     }
 
+    // Only the title of the mission is cut when there is no room for everything.
+    private static void SecondLine(Transform row, string title, string about, string marks, string size, float rowWidth)
+    {
+        const float gap = 4f;
+        float left = 12f, right = rowWidth - 12f;
+        var (sizeLabel, sizeWidth) = Measured(size, Grey);
+        right -= sizeWidth;
+        Place(sizeLabel, right, sizeWidth);
+        var (marksLabel, marksWidth) = Measured(marks, Yellow);
+        right -= marksWidth + 2f * gap;
+        Place(marksLabel, right, marksWidth);
+        right -= 2f * gap;
+        var (aboutLabel, aboutWidth) = Measured(about, Grey);
+        if (title.Length > 0)
+        {
+            var (titleLabel, titleWidth) = Measured(title, Grey);
+            titleWidth = Mathf.Max(0f, Mathf.Min(titleWidth, right - left - gap - aboutWidth));
+            Place(titleLabel, left, titleWidth);
+            left += titleWidth + gap;
+        }
+        Place(aboutLabel, left, Mathf.Min(aboutWidth, right - left));
+
+        (RectTransform Box, float Width) Measured(string text, Color color)
+        {
+            var label = Label(row, text, 0f, 30f, 0f, 22f, 15f, color);
+            return (label.rectTransform, label.preferredWidth + 2f);
+        }
+
+        void Place(RectTransform box, float x, float width)
+        {
+            box.anchoredPosition = new Vector2(x, box.anchoredPosition.y);
+            box.sizeDelta = new Vector2(width, box.sizeDelta.y);
+        }
+    }
+
     private static void Question(Ask question, bool focus = true)
     {
         if (pane == null)
             return;
-        bool wasAsking = ask != Ask.Nothing;
+        bool wasAsking = ask != Ask.Nothing, wasCleaning = ask == Ask.CleanUp;
         ask = question;
         Say("");
+        if (wasCleaning)
+        {
+            marked.Clear();
+            BuildList();
+        }
         BuildPane();
         if (focus && wasAsking && ask == Ask.Nothing)
             FocusList();
@@ -530,6 +608,13 @@ internal static class SavesWindow
     private static void BuildPane()
     {
         Clear(pane);
+        foreach (var item in notInCleanUp)
+            item.SetActive(ask != Ask.CleanUp);
+        if (ask == Ask.CleanUp)
+        {
+            BuildCleanUp();
+            return;
+        }
         var save = Selected;
         if (save == null)
         {
@@ -561,6 +646,8 @@ internal static class SavesWindow
         }
 
         Text(save.Name, $"Mission: {save.Mission}\nSaved: {When(save, DateTime.Now)}\nPlayed: {SaveStore.Played(save.PlayedSeconds)}\n"
+            + $"Size: {SaveStore.Size(save.Bytes)}\n"
+            + $"This mission: {SaveStore.Total(saves.Where(other => SaveStore.SameMission(other.Mission, save.Mission)).ToList())}\n"
             + $"Aircraft: {Aircraft(save)}\nMod version: {save.ModVersion ?? "Unknown"}\nGame version: {save.GameVersion ?? "Unknown"}"
             + (OtherGame(save) ? $" (now {Application.version})" : "")
             + (save.Coop && !saving ? "\n\nA co-op save. Load opens the game's screen for a new lobby with this save selected." : ""));
@@ -587,6 +674,56 @@ internal static class SavesWindow
             var cancel = PushButton(pane, "Cancel", 162f, top, 150f, 42f, Plain, () => Question(Ask.Nothing));
             if (focus)
                 Focus(cancel);
+        }
+    }
+
+    // Starts with the defaults each time. Every choice only marks saves in the list, the red button deletes them.
+    private static void BuildCleanUp()
+    {
+        int days = 30;
+        bool named = false;
+        Image tick = null;
+        Button delete = null;
+        TMP_Text deleteLabel = null;
+        Label(pane, "Clean up old saves", 0f, 4f, PaneWidth, 30f, 21f, Color.white);
+        Label(pane, "Older than", 0f, 48f, PaneWidth, 26f, 17f, Grey);
+        const float gap = 8f, width = 104f;
+        var ages = new List<(int Days, Button Button)>();
+        foreach (int age in new[] { 7, 30, 90 })
+        {
+            var button = RowButton(pane, ages.Count * (width + gap), 80f, width, 36f, () =>
+            {
+                days = age;
+                Mark();
+            });
+            Label(button.transform, $"{age} days", 0f, 0f, width, 36f, 17f, Color.white, TextAlignmentOptions.Center);
+            ages.Add((age, button));
+        }
+        var namedButton = RowButton(pane, 0f, 132f, PaneWidth, 36f, () =>
+        {
+            named = !named;
+            Mark();
+        });
+        Paint(namedButton, false);
+        tick = Box(Box(namedButton.transform, "Box", 10f, 9f, 18f, 18f, Grey), "Inside", 2f, 2f, 14f, 14f, Dark).GetComponent<Image>();
+        Label(namedButton.transform, "Also saves I named", 40f, 0f, PaneWidth - 50f, 36f, 17f, Color.white);
+        Label(pane, "The newest save of every mission always stays." + (LoadedKey != null ? " The save this mission runs from stays too." : ""),
+            0f, 184f, PaneWidth, 50f, 17f, Grey, TextAlignmentOptions.TopLeft).textWrappingMode = TextWrappingModes.Normal;
+        delete = PushButton(pane, "", 0f, 250f, PaneWidth, 42f, Red, () => CleanUp(days, named));
+        deleteLabel = delete.GetComponentInChildren<TMP_Text>();
+        Mark();
+        Focus(ages.First(item => item.Days == days).Button);
+
+        void Mark()
+        {
+            marked = SaveStore.Old(saves, days, named, LoadedKey, DateTime.UtcNow);
+            foreach (var (age, button) in ages)
+                Paint(button, age == days);
+            tick.color = named ? Green : Dark;
+            delete.interactable = marked.Count > 0;
+            deleteLabel.text = marked.Count > 0 ? $"Delete {SaveStore.Total(marked)}" : "Nothing to delete";
+            deleteLabel.color = marked.Count > 0 ? Color.white : Grey;
+            BuildList();
         }
     }
 
@@ -781,6 +918,7 @@ internal static class SavesWindow
         colors.normalColor = normal;
         colors.highlightedColor = colors.selectedColor = highlighted;
         colors.pressedColor = pressed;
+        colors.disabledColor = new Color(normal.r, normal.g, normal.b, 0.4f);
         colors.fadeDuration = 0f;
         return colors;
     }
