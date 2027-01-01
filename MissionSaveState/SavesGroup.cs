@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using BepInEx.Logging;
@@ -18,29 +19,18 @@ internal sealed class SavesGroup : MissionGroup
     internal static readonly SavesGroup Instance = new SavesGroup();
     private const string MigrationMarker = ".legacy-migration-v1";
 
-    private readonly Dictionary<string, Sprite> previews = new Dictionary<string, Sprite>();
+    private static readonly ConditionalWeakTable<Mission, SaveInfo> Origins = new ConditionalWeakTable<Mission, SaveInfo>();
 
     private SavesGroup() : base("Saves") { }
 
     internal static string Root => Path.Combine(Application.persistentDataPath, "MissionSaves");
 
-    internal static void Register()
+    // Older versions of the mod put saves in the game's list of recent missions. Only the list in memory changes here.
+    internal static void RemoveFromRecent()
     {
         MissionGroup.Init();
-        var tabs = MissionGroup.MissionSelectGroups;
-        var groups = MissionKeySaveable.TypeNameToGroup;
-        if (tabs.Any(group => group.Name == Instance.Name && group != Instance)
-            || (groups.TryGetValue(Instance.Name, out var registered) && registered != Instance))
-            throw new InvalidOperationException("The Saves mission group name is already registered.");
-
-        if (!tabs.Contains(Instance))
-        {
-            // AllGroups is a different array. Leave it alone so All keeps its existing contents.
-            var holder = AccessTools.Field(typeof(MissionGroup), "i").GetValue(null);
-            AccessTools.Field(holder.GetType(), "_missionSelectGroups")
-                .SetValue(holder, tabs.Concat(new MissionGroup[] { Instance }).ToArray());
-        }
-        groups[Instance.Name] = Instance;
+        var recent = (List<MissionKeySaveable>)AccessTools.DeclaredField(typeof(RecentGroup), "entries").GetValue(null);
+        recent.RemoveAll(entry => string.Equals(entry.Group, Instance.Name, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static string GetFolder(string name)
@@ -113,22 +103,39 @@ internal sealed class SavesGroup : MissionGroup
         }
     }
 
+    // The original of the running mission: title, group and workshop id, also when it runs from a save.
+    internal static SaveInfo OriginOf(Mission mission)
+    {
+        if (mission.LoadKey is MissionKey key)
+        {
+            // Read once. The save can be deleted while the mission runs.
+            if (key.Group == Instance)
+                return Origins.GetValue(mission, _ => ReadOrigin(key.Key));
+            // A mission with restored progress is a save of an old version in the User group.
+            if (MissionGroup.AllGroups.Contains(key.Group) && RestorePatches.StateFor(mission) == null)
+                return new SaveInfo { Mission = mission.Name, Group = key.Group.Name, WorkshopId = key.WorkshopId?.m_PublishedFileId };
+        }
+        return new SaveInfo { Mission = mission.Name };
+    }
+
+    private static SaveInfo ReadOrigin(string folder)
+    {
+        try
+        {
+            if (SaveStore.Read(GetFolder(folder)) is { } save)
+                return save;
+        }
+        catch (Exception ex)
+        {
+            Warn($"Could not read the mission title of save '{folder}': {ex.Message}");
+        }
+        return new SaveInfo { Mission = folder };
+    }
+
     // The mission's own title, also when it runs from a save.
     internal static string TitleOf(Mission mission)
     {
-        string title = mission.Name;
-        if (mission.LoadKey is MissionKey key && key.Group == Instance)
-        {
-            title = key.Key;
-            try
-            {
-                title = SaveStore.Read(GetFolder(key.Key))?.Mission ?? title;
-            }
-            catch (Exception ex)
-            {
-                Warn($"Could not read the mission title of save '{key.Key}': {ex.Message}");
-            }
-        }
+        string title = OriginOf(mission).Mission;
         title = title == null ? null : SaveStore.Title(title);
         return string.IsNullOrWhiteSpace(title) ? MissionSaveLoad.UNTITLED_NAME : title;
     }
@@ -178,38 +185,8 @@ internal sealed class SavesGroup : MissionGroup
         }
     }
 
-    public override UniTask<Sprite> GetPreview(string key, CancellationToken token)
-    {
-        Texture2D texture = null;
-        try
-        {
-            if (token.IsCancellationRequested || !TryGetFilePath(new MissionKey(key, this), out var json))
-                return UniTask.FromResult<Sprite>(null);
-            string folder = Path.GetDirectoryName(json);
-            foreach (string file in new[] { "preview.png", "preview.jpg" })
-            {
-                string path = Path.Combine(folder, file);
-                if (!File.Exists(path))
-                    continue;
-                SaveStore.RejectReparsePoint(path);
-                if (previews.TryGetValue(path, out var cached))
-                    return UniTask.FromResult(cached);
-                texture = new Texture2D(2, 2);
-                if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(path), markNonReadable: true))
-                    throw new IOException("Preview is not a readable image.");
-                var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
-                previews[path] = sprite;
-                return UniTask.FromResult(sprite);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (texture != null)
-                UnityEngine.Object.Destroy(texture);
-            RestorePatches.Log?.LogWarning($"Could not read preview for '{key}': {ex.Message}");
-        }
-        return UniTask.FromResult<Sprite>(null);
-    }
+    // Only the game's mission selection shows previews, and it has no saves.
+    public override UniTask<Sprite> GetPreview(string key, CancellationToken token) => UniTask.FromResult<Sprite>(null);
 
     internal static void MigrateLegacy()
     {

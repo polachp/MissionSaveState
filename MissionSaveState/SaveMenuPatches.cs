@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -161,7 +160,7 @@ internal static class SaveMenuPatches
             Button resume = null;
             try
             {
-                SavesGroup.Register();
+                CampaignProgress.Try(RestorePatches.Log, "remove saves from the recent missions", SavesGroup.RemoveFromRecent);
                 if (!migrationAttempted)
                 {
                     migrationAttempted = true;
@@ -196,58 +195,6 @@ internal static class SaveMenuPatches
                 RestorePatches.Log?.LogWarning($"Could not add save buttons to the main menu: {ex}");
             }
         }
-    }
-
-    [HarmonyPatch(typeof(MissionPicker), "ConfirmPressed")]
-    private static class ConfirmExistingSave
-    {
-        private static bool Prefix(MissionPicker __instance)
-        {
-            var key = __instance.Mission?.LoadKey;
-            if (!key.HasValue || key.Value.Group != SavesGroup.Instance)
-                return true;
-            if (SavesGroup.Instance.TryGetFilePath(key.Value, out var path))
-            {
-                string problem = SaveStore.LoadProblem(Path.GetDirectoryName(path));
-                if (problem != null)
-                    Plugin.Instance?.Notify(problem);
-                return problem == null;
-            }
-            try
-            {
-                __instance.SetMissionWithoutNotify(null);
-                __instance.SelectMission(default);
-                var panel = ReadField<MissionSelectPanel>(__instance, "missionSelect");
-                AccessTools.PropertySetter(typeof(MissionSelectPanel), nameof(MissionSelectPanel.SelectedMission))
-                    .Invoke(panel, new object[] { default(MissionKey) });
-                var activeGroup = ReadField<MissionGroup>(panel, "activeGroup");
-                if (activeGroup != null)
-                    panel.SetActiveGroup(activeGroup);
-            }
-            catch (Exception ex)
-            {
-                RestorePatches.Log?.LogWarning($"Could not refresh the picker after save '{key.Value.Name}' disappeared: {ex}");
-            }
-            Plugin.Instance?.NotifySaveMissing();
-            return false;
-        }
-    }
-
-    // A double-click in the Saves tab presses the picker's confirm button. The mission editor has no MissionPicker.
-    [HarmonyPatch(typeof(MissionSelectListItem), "Awake")]
-    private static class DoubleClickInPicker
-    {
-        private static void Postfix(MissionSelectListItem __instance) =>
-            DoubleClick.Add(__instance.Button, () => InSavesTab(__instance) ? __instance.Value.Key.Key : null, () =>
-            {
-                var picker = __instance.GetComponentInParent<MissionPicker>();
-                var confirm = picker != null ? ReadField<Button>(picker, "confirmButton") : null;
-                if (confirm != null && confirm.IsInteractable())
-                    confirm.onClick.Invoke();
-            });
-
-        private static bool InSavesTab(MissionSelectListItem item) =>
-            ReadField<MissionGroup>(item.Value.Menu, "activeGroup") == SavesGroup.Instance;
     }
 
     internal static Button Clone(Button original, string title, int index, UnityEngine.Events.UnityAction action)
@@ -347,7 +294,6 @@ internal static class SaveMenuPatches
                 else
                 {
                     PlayerSettings.LoadPrefs();
-                    RecentGroup.AddRecent(key);
                     MissionManager.SetMission(mission, checkIfSame: false);
                     RestorePatches.Log?.LogInfo($"Continuing mission save '{key.Name}'.");
                     attemptedHost = true;
@@ -410,13 +356,12 @@ internal static class SaveMenuPatches
                 var modal = ReadField<CreateLobbyModal>(__instance, "createLobbyModal");
                 modal.Show(__instance);
                 AccessTools.DeclaredMethod(typeof(CreateLobbyModal), "OnMissionConfirmed").Invoke(modal, new object[] { mission });
-                RecentGroup.AddRecent(wanted.Key);
                 RestorePatches.Log?.LogInfo($"Selected save '{wanted.Key.Name}' for a new lobby.");
             }
             catch (Exception ex)
             {
                 RestorePatches.Log?.LogWarning($"Could not select save '{wanted.Key.Name}' for a new lobby: {ex}");
-                Plugin.Instance?.Notify("Choose Create Lobby and pick the save in the Saves tab.");
+                Plugin.Instance?.Notify("The save could not be selected for a new lobby. See LogOutput.log.");
             }
         }
     }
