@@ -15,7 +15,9 @@ Long mission and need to stop? Press a key, quit, and come back tomorrow with th
 3. **Continue:** on the main menu, **Continue** jumps straight into your newest save.
 4. **Load Save** on the main menu and **Load** in the pause menu open the list of saves. Double-click a save to load it, or select it to load, rename or delete it. In the pause menu the list starts with the saves of the mission you're playing; **All missions** shows the rest. The list shows the size of each save, and **Clean up** deletes old ones (see [Your saves](#your-saves)).
 
-The buttons this mod adds to the menus are blue. A double-click also starts a save under **Missions > Saves**.
+The buttons this mod adds to the menus are blue.
+
+**Missions** in the main menu shows missions only, no saves. A mission chosen there, and **Restart Mission**, always start from the beginning, also when you are playing from a save. If the mod does not find the original mission (it was deleted or renamed), or finds more missions of that name, **Restart Mission** loads the save again and the game says so.
 
 If you leave or restart a mission and have not saved in the last 30 seconds, the game asks first: **Save and exit**, **Exit without saving** or **Cancel**. Alt+F4 asks too, and a second Alt+F4 always closes the game.
 
@@ -27,11 +29,11 @@ A save made with another version of the game is marked in the list and can still
 
 ### Co-op
 
-Only the host can save. Such a save is marked **Co-op**, and **Load** and **Continue** open the game's screen for a new lobby with the save selected. To play it alone, choose it under **Missions > Saves**. Quick Load does not load co-op saves.
+Only the host can save. Such a save is marked **Co-op**, and **Load** and **Continue** open the game's screen for a new lobby with the save selected. Quick Load does not load co-op saves.
 
 ## Install
 
-NO_BetterMissionSaveState 0.13.0 supports Nuclear Option 0.35 (Unity 6).
+NO_BetterMissionSaveState 0.14.0 supports Nuclear Option 0.35 (Unity 6).
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) for Nuclear Option if you don't have it yet.
 2. Close the game and extract the release ZIP into your Nuclear Option folder.
@@ -59,7 +61,7 @@ Change these with the F1 menu (if you have [ConfigurationManager](https://github
 
 In the cfg file the settings have their older names, for example `MaxSaves` for *Quick saves to keep*.
 
-Your saves are always available under **Missions > Saves**.
+With both main menu buttons off, you can load a save only from the pause menu of a running mission.
 
 ## What's saved
 
@@ -80,7 +82,7 @@ Your saves are always available under **Missions > Saves**.
 
 Saves are stored in `%USERPROFILE%\AppData\LocalLow\Shockfront\NuclearOption\MissionSaves\`, one folder per save. The folder has the mission's title and the time of the save. The name you gave is in the `save.json` inside. To back up a save, close the game and copy its folder.
 
-The window with saves shows the size of each save, of all saves of its mission and of all saves together. **Clean up** marks saves older than 7, 30 or 90 days red in the list, for all missions. Nothing is deleted until you press the red button with their number and size, and that cannot be undone. Saves you named are left out unless you turn on **Also saves I named**; that also covers saves made with **Save and exit** and saves from older versions of the mod. The newest save of every mission always stays, and so does the save the running mission was loaded from.
+The window with saves shows the size of each save, of all saves of its mission and of all saves together. **Clean up** marks saves older than 7, 30 or 90 days red in the list, for all missions. Nothing is deleted until you press the red button with their number and size, and that cannot be undone. Saves you named are left out unless you turn on **Also saves I named**; that also covers saves made with **Save and exit** and saves from older versions of the mod. The newest save of every mission always stays, and so does the save the running mission was loaded from, if **Restart Mission** needs it because the original mission was not found.
 
 Mod version 0.10.0 and older can load the new saves too, but they do not know named saves: their `MaxSaves` counts and deletes all of them. Set it to 0 before you go back to an older version.
 

@@ -26,6 +26,9 @@ internal sealed class SaveInfo
     [JsonProperty("name")] public string Name;
     [JsonProperty("kind")] public string Kind;
     [JsonProperty("mission")] public string Mission;
+    // Where the game has the original mission. Missing in saves up to 0.13.0. Only a workshop mission has an id.
+    [JsonProperty("missionGroup")] public string Group;
+    [JsonProperty("workshopId")] public ulong? WorkshopId;
     [JsonProperty("savedAtUtc")] public DateTime? SavedAtUtc;
     [JsonProperty("playedSeconds")] public float? PlayedSeconds;
     [JsonProperty("aircraft")] public string Aircraft; // the game's type key
@@ -172,6 +175,12 @@ internal static class SaveStore
 
     internal static bool SameMission(string first, string second) =>
         string.Equals(FileSafe(Title(first)), FileSafe(Title(second)), StringComparison.OrdinalIgnoreCase);
+
+    // Is this mission of the game the original one? The name of a mission is compared whole: one named like a save is a save.
+    internal static bool IsOriginal(SaveInfo save, string group, string name, ulong? workshopId) =>
+        (save.Group == null || save.Group == group)
+        && (save.WorkshopId != null ? save.WorkshopId == workshopId
+            : string.Equals(FileSafe(Title(save.Mission)), FileSafe(name), StringComparison.OrdinalIgnoreCase));
 
     // The same comparison as SameMission. Keeps the order inside each mission.
     private static IEnumerable<IGrouping<string, SaveInfo>> ByMission(IEnumerable<SaveInfo> saves) =>

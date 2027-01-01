@@ -405,15 +405,14 @@ internal static class SavesWindow
         if (string.Equals(LoadedKey, save.Key, StringComparison.OrdinalIgnoreCase))
         {
             Question(Ask.Nothing);
-            Say("The mission runs from this save and Restart Mission needs it. Delete it in the main menu.", bad: true);
+            Say("Restart Mission needs this save. Delete it in the main menu.", bad: true);
             return;
         }
         Change(() => SaveStore.Delete(SavesGroup.Root, save), "Deleted.");
         Plugin.Instance?.SavesChanged();
     }
 
-    // Restart Mission needs this save.
-    private static string LoadedKey => inMission ? Plugin.LoadedSave(MissionManager.CurrentMission) : null;
+    private static string LoadedKey => inMission ? Plugin.NeededSave(MissionManager.CurrentMission) : null;
 
     private static void CleanUp(int days, bool named)
     {
@@ -707,7 +706,7 @@ internal static class SavesWindow
         Paint(namedButton, false);
         tick = Box(Box(namedButton.transform, "Box", 10f, 9f, 18f, 18f, Grey), "Inside", 2f, 2f, 14f, 14f, Dark).GetComponent<Image>();
         Label(namedButton.transform, "Also saves I named", 40f, 0f, PaneWidth - 50f, 36f, 17f, Color.white);
-        Label(pane, "The newest save of every mission always stays." + (LoadedKey != null ? " The save this mission runs from stays too." : ""),
+        Label(pane, "The newest save of every mission always stays." + (LoadedKey != null ? " The save Restart Mission needs stays too." : ""),
             0f, 184f, PaneWidth, 50f, 17f, Grey, TextAlignmentOptions.TopLeft).textWrappingMode = TextWrappingModes.Normal;
         delete = PushButton(pane, "", 0f, 250f, PaneWidth, 42f, Red, () => CleanUp(days, named));
         deleteLabel = delete.GetComponentInChildren<TMP_Text>();
@@ -995,7 +994,7 @@ internal sealed class DoubleClick : MonoBehaviour, IPointerClickHandler
         click.action = action;
     }
 
-    // Not eventData.clickCount: the first click in the game's picker reads the save, and that time must not count.
+    // Not eventData.clickCount: the first click rebuilds the details, and that time must not count.
     public void OnPointerClick(PointerEventData eventData)
     {
         if (eventData.button != PointerEventData.InputButton.Left)

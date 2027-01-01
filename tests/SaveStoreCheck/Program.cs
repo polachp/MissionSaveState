@@ -130,6 +130,20 @@ try {
     Check(SaveStore.LoadProblem(plain.Folder) == null, "a save that never had a savestate.json loads");
     Check(SaveStore.LoadProblem(Folder("gone")) != null, "a deleted save is refused");
 
+    // The original mission of a save.
+    bool Original(SaveInfo save, string group, string name, ulong? id = null) => SaveStore.IsOriginal(save, group, name, id);
+    SaveInfo byName = Info("x", SaveInfo.Quick, 0, "What: now?");
+    Check(Original(byName, "Missions", "what now") && Original(byName, "User", "What: now?") && Original(byName, "Workshop", "What now", 7), "original of an older save: the title, in any group");
+    Check(!Original(byName, "Missions", "What now 2") && !Original(byName, "User", "What now - save 2026-01-01 1200"), "original: not another title, not a save in User");
+    Make("origin user", new SaveInfo { Name = "x", Kind = SaveInfo.Quick, Mission = "Escalation", Group = "User" });
+    SaveStore.Rename(SaveStore.Read(Folder("origin user")), "renamed");
+    SaveInfo user = SaveStore.Read(Folder("origin user"));
+    Check(Original(user, "User", "Escalation") && !Original(user, "Missions", "Escalation"), "original: the group decides, also after a rename");
+    Make("origin workshop", new SaveInfo { Name = "x", Kind = SaveInfo.Quick, Mission = "Escalation", Group = "Workshop", WorkshopId = 18446744073709551615 });
+    SaveInfo workshop = SaveStore.Read(Folder("origin workshop"));
+    Check(Original(workshop, "Workshop", "New name", 18446744073709551615) && !Original(workshop, "Workshop", "Escalation", 7), "original: a workshop mission by its id");
+    Check(!File.ReadAllText(Path.Combine(plain.Folder, "save.json")).Contains("missionGroup") && Original(SaveStore.Read(plain.Folder), "User", "Escalation"), "original: a save without the group stays readable");
+
     // Names and texts.
     Check(SaveStore.NextName("Escalation", []) == "Escalation 1", "first name");
     Check(SaveStore.NextName("Escalation", ["escalation 2", "Escalation 7", "Escalation 9x", "Escalation - save", "Other 12", "Escalation 99999999999"]) == "Escalation 8", "next name");

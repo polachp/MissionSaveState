@@ -41,6 +41,7 @@ internal sealed class Snapshot
     internal PreparedSave Prepare(Stopwatch timer, string kind, string givenName = null)
     {
         string title = SavesGroup.TitleOf(original);
+        var origin = SavesGroup.OriginOf(original);
         string saveName = NewFolderName(title);
         copy.Name = saveName;
         copy.LoadKey = null;
@@ -184,6 +185,8 @@ internal sealed class Snapshot
             Name = givenName ?? SaveStore.NextName(title, SavesGroup.Instance.GetMissions().Select(key => key.Name)),
             Kind = kind,
             Mission = title,
+            Group = origin.Group,
+            WorkshopId = origin.WorkshopId,
             SavedAtUtc = state.SavedAtUtc,
             PlayedSeconds = NetworkSceneSingleton<MissionManager>.i.MissionTime,
             Aircraft = localAircraft != null ? localAircraft.definition.jsonKey : null,

@@ -73,7 +73,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         showContinueButton = Config.Bind("Main Menu", "ShowContinueButton", true, InF1("Buttons in the main menu", "Continue",
             "Shows the button that loads your newest save."));
         showLoadSaveButton = Config.Bind("Main Menu", "ShowLoadSaveButton", true, InF1("Buttons in the main menu", "Load Save",
-            "Shows the button that opens the list of saves. They are also under Missions > Saves."));
+            "Shows the button that opens the list of saves."));
         showPauseSaveButton = Config.Bind("Pause Menu", "ShowSaveButton", true, InF1("Buttons in the pause menu", "Save",
             "Shows the button that saves under a name of your choice. The quick save key works without it."));
         showPauseQuickLoadButton = Config.Bind("Pause Menu", "ShowQuickLoadButton", true, InF1("Buttons in the pause menu", "Quick Load",
@@ -230,7 +230,6 @@ public sealed partial class Plugin : BaseUnityPlugin
     internal bool SaveInProgress => saving;
 
     internal void Notify(string text) => feedback.Show(text, overlay: true);
-    internal void NotifySaveMissing() => feedback.Show("This save is no longer on disk.", overlay: true);
     internal void SavesChanged() => Interlocked.Increment(ref mainMenuSettingsRevision);
 
     private void TrackMission()
@@ -274,8 +273,8 @@ public sealed partial class Plugin : BaseUnityPlugin
             var mission = MissionManager.CurrentMission;
             var save = new Snapshot(log, mission).Prepare(timer, kind, name);
             int limit = maxSaves.Value;
-            string loaded = LoadedSave(mission);
-            pendingWrite = Task.Run(() => WriteSave(save, kind, overwrite, limit, loaded));
+            string needed = NeededSave(mission);
+            pendingWrite = Task.Run(() => WriteSave(save, kind, overwrite, limit, needed));
             pendingSucceeded = disk => Succeeded(mission, save, overwrite, started, timer, disk, autosave: false);
             pendingDone = done;
             return null;
@@ -287,19 +286,23 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
-    // Folder of the save the mission runs from. Restart Mission reads it again.
+    // Folder of the save the mission runs from.
     internal static string LoadedSave(Mission mission) =>
         mission?.LoadKey is MissionKey key && key.Group == SavesGroup.Instance ? key.Key : null;
 
+    // The same, but only while Restart Mission would load it, because the original mission is not found.
+    internal static string NeededSave(Mission mission) =>
+        LoadedSave(mission) is { } save && RestartMissionButton.RestartAllowed() && !RestartOriginal.IsFound(mission) ? save : null;
+
     // Runs outside the main thread too.
-    private TimeSpan WriteSave(PreparedSave save, string kind, SaveInfo overwrite, int limit, string loaded)
+    private TimeSpan WriteSave(PreparedSave save, string kind, SaveInfo overwrite, int limit, string needed)
     {
         var elapsed = SaveStore.Write(save, overwrite, log.LogWarning);
         if (kind == SaveInfo.Quick)
         {
             try
             {
-                SaveStore.Prune(Path.GetDirectoryName(save.Folder), limit, new[] { Path.GetFileName(save.Folder), loaded },
+                SaveStore.Prune(Path.GetDirectoryName(save.Folder), limit, new[] { Path.GetFileName(save.Folder), needed },
                     log.LogInfo, log.LogWarning);
             }
             catch (Exception ex)
@@ -320,7 +323,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             var timer = Stopwatch.StartNew();
             var mission = MissionManager.CurrentMission;
             var save = new Snapshot(log, mission).Prepare(timer, kind);
-            var disk = WriteSave(save, kind, null, maxSaves.Value, LoadedSave(mission));
+            var disk = WriteSave(save, kind, null, maxSaves.Value, NeededSave(mission));
             Succeeded(mission, save, null, started, timer, disk, autosave: true);
             return null;
         }
@@ -456,7 +459,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             safeAt = started;
             savedSinceStart = true;
         }
-        // Restart Mission must find the save that replaced the one it started from.
+        // Without the original mission, Restart Mission must find the save that replaced the one it started from.
         if (overwritten != null && string.Equals(LoadedSave(mission), overwritten.Key, StringComparison.OrdinalIgnoreCase))
             mission.LoadKey = new MissionKey(Path.GetFileName(save.Folder), save.Name, null, SavesGroup.Instance);
         log.LogInfo(save.SidecarSummary);

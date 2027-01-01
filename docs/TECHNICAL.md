@@ -1,6 +1,6 @@
 # NO_BetterMissionSaveState: technical notes
 
-NO_BetterMissionSaveState 0.13.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
+NO_BetterMissionSaveState 0.14.0 targets Nuclear Option 0.35 (Unity 6000.3.28f1) and BepInEx 5. See the [README](../README.md) for player instructions.
 
 ## Persistent host
 
@@ -10,13 +10,15 @@ Startup logs `Running from a persistent host object.` If the BepInEx component i
 
 ## Save library
 
-The first launch with the mod moves eligible saves from the old User library to Saves. The game can also list played saves in Recent. User and All contain the regular mission library.
+The first launch with the mod moves eligible saves from the old User library to `MissionSaves`.
 
-Saves live in `%USERPROFILE%/AppData/LocalLow/Shockfront/NuclearOption/MissionSaves/`, one folder per save with the mission JSON and a `savestate.json` sidecar. A save also has a small `save.json` with what the list shows: `name`, `kind` (`named` or `quick`), `mission` (the mission's own title), `savedAtUtc`, `playedSeconds`, `aircraft` (the game's type key), and `coop`. The folder and the mission file keep the name `<mission title> - save <date and time>`, so older versions of the mod still find them. A rename rewrites only `save.json`.
+The game's mission selection, for single player and for a new lobby, has no saves. `SavesGroup` is a `MissionGroup` only so that the game can load a save by its `MissionKey`. It is not registered in `MissionSelectGroups` or `MissionKeySaveable.TypeNameToGroup`, so it has no tab and `RecentGroup.AddRecent` refuses it. Versions up to 0.13.0 added loaded saves to Recent. `SavesGroup.RemoveFromRecent` removes them from the list in memory when the main menu opens, so a Recent with saves only counts as empty and the selection opens on All. The mod does not write `recent_missions.json`; the saves disappear from it when the game next writes its list. The lists of the mission editor are fixed by the game and never had saves.
+
+Saves live in `%USERPROFILE%/AppData/LocalLow/Shockfront/NuclearOption/MissionSaves/`, one folder per save with the mission JSON and a `savestate.json` sidecar. A save also has a small `save.json` with what the list shows: `name`, `kind` (`named` or `quick`), `mission` (the mission's own title), `missionGroup` and `workshopId` (where the game has the original mission, since 0.14.0), `savedAtUtc`, `playedSeconds`, `aircraft` (the game's type key), and `coop`. The folder and the mission file keep the name `<mission title> - save <date and time>`, so older versions of the mod still find them. A rename rewrites only `save.json`.
 
 A save without a readable `save.json`, or with a kind the plugin does not know, counts as named. Its title and time come from the folder name and the sidecar.
 
-`MaxSaves` counts and deletes only saves with `kind` = `quick`. It runs in the worker right after a quick save is written. The save just written and the save the running mission was loaded from always stay, and so does the newest save of every mission, even over the limit. A folder is first renamed to `.pending-<id>` and then deleted, so a save with a file in use stays whole.
+`MaxSaves` counts and deletes only saves with `kind` = `quick`. It runs in the worker right after a quick save is written. The save just written always stays, the save the running mission was loaded from stays while Restart Mission needs it, and so does the newest save of every mission, even over the limit. A folder is first renamed to `.pending-<id>` and then deleted, so a save with a file in use stays whole.
 
 `SaveStore.Deletable` holds the rule about the newest save for both `MaxSaves` and **Clean up** in the window. For each mission (compared as in Quick Load) it goes from the newest save down to the first one that can be loaded and has a date that is not in the future. That save and everything above it stay, so a damaged newest save does not cost the player the last good one. If no save of a mission qualifies, all of them stay. "Can be loaded" means `LoadProblem` finds nothing and the mission JSON parses. These files are read only for missions with a save to delete. A save without a date in `save.json` or the sidecar is listed by the time of its file but never deleted by either.
 
@@ -28,7 +30,7 @@ Overwriting writes the new save to a folder of its own. The old folder is delete
 
 ## Sidecar versions
 
-The plugin reads sidecar versions 1 to 5 from both Saves and the legacy User group. A save without a sidecar uses the game's normal startup. A save whose sidecar has another version, is damaged, incomplete, or belongs to another save is not loaded from the window, Continue, F9, or the game's mission picker, and the reason is shown. The mission editor keeps its User library.
+The plugin reads sidecar versions 1 to 5 from both Saves and the legacy User group. A save without a sidecar uses the game's normal startup. A save whose sidecar has another version, is damaged, incomplete, or belongs to another save is not loaded from the window, Continue, or F9, and the reason is shown. The mission editor keeps its User library.
 
 | `version` | What it added | Written by |
 |---|---|---|
@@ -70,6 +72,25 @@ F9 and the pause button share confirmation, availability checks, and the restart
 - Press F9 during a save or its cooldown, with no matching save, and as a multiplayer client. Check the corresponding feedback. With an unreadable matching save, check that the active mission stays running.
 - With `SaveOnExit` enabled, look for `Quick loading mission save '<name>'.` and `Found sidecar v5 for '<name>'.` on a v5 reload. Check that the transition does not create a new save.
 
+### Restart Mission
+
+The game restarts from `CurrentMission.LoadKey`, which points to the save when the mission runs from one. `RestartOriginal.cs` finds the original mission before `MissionManager.RestartMissionInner` and hands it to the `MissionSaveLoad.TryLoad` call in it. The rest is the game's own restart. The running mission and its `LoadKey` are never changed, so a failed restart leaves it as it was. The new mission has the `LoadKey` of the original, so no sidecar belongs to it. The button in the pause menu and after the end of the mission is the same `RestartMissionButton`.
+
+`SaveStore.IsOriginal` compares the save with the missions of all groups in `MissionGroup.AllGroups`:
+
+- A save with `missionGroup` matches only in that group, a workshop mission by its `workshopId`. A save made while playing from a save takes both over from it.
+- An older save, or one renamed by an older version of the mod, which drops both fields, matches by the title in any group. Titles are compared as in Quick Load.
+- A folder in User without its mission JSON, or with a `savestate.json`, is not a mission.
+
+If there is not exactly one match, or the mission cannot be read, the game restarts from the save and the mod says so after the loading screen. Several missions with one title are not told apart by their content: a mission can change after the save was made, so the one that fits the save better need not be the original.
+
+Only then does Restart Mission need the save, and the window, **Clean up**, and `MaxSaves` keep it (`Plugin.NeededSave`, looked up once per mission). If the original is found, the save can be deleted while the mission runs. Hosted auto-start and a mission played from the editor restart as without the mod.
+
+- Load a save of a built-in, a User and a workshop mission and choose **Restart Mission**, in the pause menu and after the end of the mission. Look for `Restart Mission starts the original mission [<group>,<name>].` and check that no `Found sidecar` line follows. Restart once more, then make a quick save and check its `mission` and `missionGroup`.
+- Rename the folder and JSON of a User mission and restart from its save. Check the message on the screen, that the save loads, and that the window refuses to delete it.
+- With an older save, copy a built-in mission to User under the same name. Check that the message names two missions and that the save loads.
+- Open **Missions** and the mission selection of a new lobby. Check that there is no Saves tab and no save in Recent, also with only saves in `recent_missions.json`.
+
 ### The window with saves
 
 `SavesWindow.cs` builds the window from code on its own canvas, with the font and the button sprite of the menu it opens from. While it is open:
@@ -78,7 +99,7 @@ F9 and the pause button share confirmation, availability checks, and the restart
 - The Rewired keyboard is off and `InputFieldChecker.InsideInputField` is on. `GameplayUI`, `AircraftSelectionMenu`, `CameraControlUI`, and the chase camera's number keys are skipped. The shortcuts of the mod do nothing.
 - All of this ends only after the Esc or Pause press that closed the window is released, because the game and the mod can see one press in different frames.
 
-A double-click on a row in load mode calls the same `Load` as the button. In save mode it only selects. In the game's `MissionPicker` a double-click in the Saves tab presses the picker's confirm button, so the check of the save runs there too. `DoubleClick` measures the time from the end of the first click, because the picker reads the whole save in it, and compares the keys of the saves.
+A double-click on a row in load mode calls the same `Load` as the button. In save mode it only selects. `DoubleClick` measures the time from the end of the first click and compares the keys of the saves.
 
 The red Back button copies the text, size and tint of the game's `MenuExit_Button` and does what Esc does: with a question open it goes back to the save, otherwise it closes the window. `SaveMenuPatches.Clone` gives all buttons the mod adds to the game's menus one blue tint. The game uses grey, green, yellow and red there.
 
@@ -94,11 +115,11 @@ The click handlers of `QuitMissionButton` and `RestartMissionButton` ask `Plugin
 
 ### Camera view
 
-The optional `cameraView` field records the vanilla cockpit, chase, or orbit view while following the player's own aircraft. It includes chase and orbit zoom and orbit pan and tilt. Continue and the Saves tab use the sidecar field. Quick Load uses the live view from the press that starts loading, including when confirmation is enabled. Older sidecars still load without a stored camera view.
+The optional `cameraView` field records the vanilla cockpit, chase, or orbit view while following the player's own aircraft. It includes chase and orbit zoom and orbit pan and tilt. Continue and the window use the sidecar field. Quick Load uses the live view from the press that starts loading, including when confirmation is enabled. Older sidecars still load without a stored camera view.
 
 The camera restore runs once, one frame after the saved local aircraft spawns and the game sets cockpit view. A camera change during that frame cancels the restore. Saves made with the map open or with an unsupported camera state omit the field. Third-party camera modes remain outside this feature. `General/RestoreCameraView` turns restoration off.
 
-- Save in chase or orbit, switch views, then start the save via **Continue** and the **Saves** tab. Check for `Restored camera view '<state>'.` and verify the external view's zoom. For orbit, also verify pan and tilt.
+- Save in chase or orbit, switch views, then start the save via **Continue** and **Load Save**. Check for `Restored camera view '<state>'.` and verify the external view's zoom. For orbit, also verify pan and tilt.
 - Quick-load the same save from a different view. Check that the live view wins. Repeat with no player aircraft in the save and with the camera setting off.
 
 ### Cockpit settings
